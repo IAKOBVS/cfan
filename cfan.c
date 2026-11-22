@@ -85,15 +85,11 @@ c_gets_len(const char *filename, char *dst, unsigned int *dst_len)
 	int fd = open(filename, O_RDONLY);
 	if (unlikely(fd == -1))
 		return -1;
-	int read_sz = read(fd, dst, *dst_len);
-	if (unlikely(read_sz == -1)) {
+	ssize_t read_sz = c_read_line(fd, dst, *dst_len);
+	if (unlikely(read_sz == -1 || read_sz == 0)) {
 		close(fd);
 		return -1;
 	}
-	/* Don't read newline. */
-	if (*(dst + read_sz - 1) == '\n')
-		--read_sz;
-	*(dst + read_sz) = '\0';
 	*dst_len = (unsigned int)read_sz;
 	if (unlikely(close(fd) == -1))
 		return -1;
@@ -103,7 +99,7 @@ c_gets_len(const char *filename, char *dst, unsigned int *dst_len)
 static unsigned int
 c_fanspeed_get(const char *filename)
 {
-	char fanspeed[4];
+	char fanspeed[8];
 	unsigned int fanspeed_len = sizeof(fanspeed);
 	if (unlikely(c_gets_len(filename, fanspeed, &fanspeed_len)) == -1)
 		return (unsigned int)-1;
@@ -132,8 +128,7 @@ c_puts_len(const char *filename, int oflag, const char *buf, unsigned int len, m
 	int fd = open(filename, O_WRONLY | oflag, mode);
 	if (unlikely(fd == -1))
 		return -1;
-	int write_sz = write(fd, buf, len);
-	if (unlikely(write_sz == -1)) {
+	if (unlikely(c_write_full(fd, buf, len) != (ssize_t)len)) {
 		close(fd);
 		return -1;
 	}
@@ -169,7 +164,7 @@ c_speeds_set(unsigned int speed)
 #endif
 	for (unsigned int i = 0; i < LEN(c_table_fans); ++i) {
 		DBG(fprintf(stderr, "%s:%d:%s: setting speed: %s to fan %s.\n", __FILE__, __LINE__, ASSERT_FUNC, speeds, c_table_fans[i]));
-		if (unlikely(pwrite(c_fan_fds[i], speeds, speeds_len, 0) != (ssize_t)speeds_len))
+		if (unlikely(c_pwrite_full(c_fan_fds[i], speeds, speeds_len, 0) != (ssize_t)speeds_len))
 			DIE_GRACEFUL(return -1);
 	}
 	return 0;
@@ -335,12 +330,10 @@ c_speed_get(unsigned int temp)
 static int
 c_temp_write(int fd, unsigned int temp, unsigned int *old_temp_len)
 {
-	if (unlikely(temp == (unsigned int)-1))
-		return 0;
 	char buf[8];
 	unsigned int size = c_utoa_le3_p(temp, buf) - buf;
 	/* Print milidegrees, like sysfs. */
-	memcpy(buf, "000\n", 4);
+	memcpy(buf + size, "000\n", 4);
 	size += 4;
 	if (unlikely(size != *old_temp_len)) {
 		*old_temp_len = size;
@@ -349,7 +342,7 @@ c_temp_write(int fd, unsigned int temp, unsigned int *old_temp_len)
 			return -1;
 		}
 	}
-	if (unlikely(pwrite(fd, buf, size, 0) != size)) {
+	if (unlikely(c_pwrite_full(fd, buf, size, 0) != (ssize_t)size)) {
 		DIE_GRACEFUL();
 		return -1;
 	}

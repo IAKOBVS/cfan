@@ -1,4 +1,5 @@
 #include "config.h"
+#include "util.h"
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -66,15 +67,11 @@ const unsigned char *find_curve()
 {
 	int fd = open(CFAN_PATH "/" CFAN_FILE_CURVE, O_RDONLY);
 	assert(fd != -1);
-	char curve[4096];
-	int read_sz = read(fd, curve, sizeof(curve));
-	assert(read_sz != -1);
+	char curve[4096] = "";
+	ssize_t read_sz = c_read_line(fd, curve, sizeof(curve));
+	if (unlikely(read_sz == -1))
+		assert(0);
 	assert(close(fd) != -1);
-	char *p = strchr(curve, '\n');
-	if (p) {
-		*p = '\0';
-		--read_sz;
-	}
 	const unsigned char *table = FAN_CURVE_DEFAULT;
 	if (!strcmp(curve, "medium"))
 		table = FAN_CURVE_MEDIUM;

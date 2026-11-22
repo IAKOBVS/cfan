@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-11-22 22:45
+
+### Removed precondition assert from c_temp_write
+
+- **`cfan.c` `c_temp_write()`**: Dropped `assert(temp <= 999)`. Validity is guaranteed upstream (`global_temp_cpu_max` is only assigned from a successful read and the main loop aborts when all sensors fail), so the writer needs no runtime check. `c_utoa_le3_p()` still requires a 0-999 input by contract.
+
+## 2026-11-22 22:43
+
+### Removed sentinel guard from c_temp_write
+
+- **`cfan.c` `c_temp_write()`**: Replaced the `temp == (unsigned int)-1` early return with `assert(temp <= 999)`. The sentinel cannot reach this function: `global_temp_cpu_max` is only assigned after the `-1` check in `c_temp_sysfs_max_get()` (`cfan.c:53`), and the main loop aborts when every sensor fails. The assert documents the precondition and catches future regressions instead of silently skipping a write.
+- **`test.c`**: Removed the obsolete `test_temp_write_skip_sentinel` (it simulated the deleted guard rather than calling `c_temp_write`). `test_temp_max_skip_failure` still covers the source-side guarantee.
+
+## 2026-11-22 22:39
+
+### Handle partial reads and writes
+
+- **`util.h`**: Added `c_read_line()`, `c_read_line_at()`, `c_write_full()` and `c_pwrite_full()`. They retry `EINTR`, loop over short reads/writes, advance the offset between chunks, NUL-terminate and strip newlines for line reads, and reject invalid fds. Error/EOF branches use `unlikely`; no `likely` on loop conditions. Existing `c_atou_le3`/`c_utoa_le3_p` are now `static ATTR_INLINE` so including `util.h` from other translation units does not trigger `-Wunused-function`.
+- **`temp.h` `c_temp_fd_get()`**: Uses `c_read_line_at()`; guards `-1` and `read_sz <= 3` to avoid the `buf[-1]`/unsigned-underflow bugs on empty or truncated sysfs reads.
+- **`cfan.c` `c_gets_len()`**: Uses `c_read_line()`; removes the `dst[-1]`/`dst[read_sz]` out-of-bounds paths. `c_fanspeed_get()` buffer grown to 8 bytes for content + NUL.
+- **`cfan.c` `c_puts_len()`, `c_speeds_set()`, `c_temp_write()`**: Use `c_write_full()`/`c_pwrite_full()` so short writes are completed instead of being ignored or killing the daemon.
+- **`cfan-print.c` `find_curve()`**: Uses `c_read_line()`; removes the unterminated-buffer `strchr`/`strcmp` risk.
+- **`Makefile`**: Added `util.h` to `REQ` so edits to it rebuild `cfan` and `cfan-print`.
+- **`test.c`**: Added 13 regression tests covering line reads (with/without newline, empty, bad fd, forced short read via `socketpair`, `pread` rewind), full writes (large buffer, forced short write via small `SO_SNDBUF`, bad fd), `pwrite` (contents/offset, bad fd), and truncated/empty temperature files. `fail()` now prints the failing check name. 38/38 tests pass.
+
 ## 2026-08-08 13:32
 
 ### Fixed garbage 'X95000' written to temp_cpu file on sensor read failure

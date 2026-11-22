@@ -9,17 +9,15 @@ static unsigned int
 c_temp_fd_get(int fd)
 {
 	char buf[S_LEN("100") + S_LEN("000") + S_LEN("\n")];
-	int read_sz;
-	do {
-		read_sz = pread(fd, buf, sizeof(buf), 0);
-	} while (unlikely(read_sz == -1) && errno == EINTR);
+	ssize_t read_sz = c_read_line_at(fd, buf, sizeof(buf), 0);
 	if (unlikely(read_sz == -1))
 		return (unsigned int)-1;
-	if (*(buf + read_sz - 1) == '\n')
-		--read_sz;
-	read_sz -= (int)S_LEN("000");
-	*(buf + read_sz) = '\0';
-	return c_atou_le3(buf, read_sz);
+	/* Need at least one digit before the three millidegree zeros. */
+	if (unlikely(read_sz <= (ssize_t)S_LEN("000")))
+		return (unsigned int)-1;
+	read_sz -= (ssize_t)S_LEN("000");
+	buf[read_sz] = '\0';
+	return c_atou_le3(buf, (int)read_sz);
 }
 
 #endif /* TEMP_H */

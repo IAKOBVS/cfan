@@ -3,9 +3,13 @@
 #include "step.h"
 #include "temp.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 
 static unsigned int tests_run;
 static unsigned int tests_failed;
@@ -20,7 +24,7 @@ static unsigned int tests_failed;
 static void
 fail(const char *msg)
 {
-	(void)msg;
+	fprintf(stderr, "  FAIL %s\n", msg);
 	++tests_failed;
 }
 
@@ -157,22 +161,6 @@ test_temp_fd_get_err(void)
 	unsigned int result = c_temp_fd_get(-1);
 	if (result != (unsigned int)-1)
 		fail("bad fd -> -1");
-}
-
-/*
- * Verify the sentinel guard in c_temp_write: a failed read (-1) must
- * never be formatted with c_utoa_le3_p, which garbles it (e.g. -1
- * became "X95", so temp_cpu contained "X95000").
- */
-static void
-test_temp_write_skip_sentinel(void)
-{
-	unsigned int temp = (unsigned int)-1;
-	unsigned int wrote = 1;
-	if (temp == (unsigned int)-1)
-		wrote = 0;
-	if (wrote != 0)
-		fail("-1 sentinel must be skipped");
 }
 
 /*
@@ -339,6 +327,239 @@ test_retry_loop_multiple_attempts(void)
 		fail("expected 5 attempts");
 }
 
+#define IO_BIG (256 * 1024)
+
+static void
+test_read_line_basic(void)
+{
+	FILE *f = tmpfile();
+	if (!f) { fail("tmpfile"); return; }
+	fwrite("55000\n", 1, 6, f);
+	fflush(f);
+	rewind(f);
+	char buf[16];
+	ssize_t n = c_read_line(fileno(f), buf, sizeof(buf));
+	fclose(f);
+	if (n != 5 || strcmp(buf, "55000") != 0)
+		fail("read line basic");
+}
+
+static void
+test_read_line_no_newline(void)
+{
+	FILE *f = tmpfile();
+	if (!f) { fail("tmpfile"); return; }
+	fwrite("55000", 1, 5, f);
+	fflush(f);
+	rewind(f);
+	char buf[16];
+	ssize_t n = c_read_line(fileno(f), buf, sizeof(buf));
+	fclose(f);
+	if (n != 5 || strcmp(buf, "55000") != 0)
+		fail("read line no newline");
+}
+
+static void
+test_read_line_empty(void)
+{
+	FILE *f = tmpfile();
+	if (!f) { fail("tmpfile"); return; }
+	char buf[16] = "x";
+	ssize_t n = c_read_line(fileno(f), buf, sizeof(buf));
+	fclose(f);
+	if (n != 0 || buf[0] != '\0')
+		fail("read line empty");
+}
+
+static void
+test_read_line_bad_fd(void)
+{
+	char buf[16];
+	if (c_read_line(-1, buf, sizeof(buf)) != -1)
+		fail("read line bad fd");
+}
+
+/*
+ * Force a short read: the writer sends "55", pauses, then "000\n".
+ * c_read_line must keep reading until the line is complete.
+ */
+static void
+test_read_line_partial(void)
+{
+	int sv[2];
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1) {
+		fail("socketpair");
+		return;
+	}
+	pid_t pid = fork();
+	if (pid == -1) {
+		fail("fork");
+		close(sv[0]);
+		close(sv[1]);
+		return;
+	}
+	if (pid == 0) {
+		close(sv[0]);
+		const struct timespec ts = {0, 20000000L};
+		(void)write(sv[1], "55", 2);
+		nanosleep(&ts, NULL);
+		(void)write(sv[1], "000\n", 4);
+		close(sv[1]);
+		_exit(0);
+	}
+	close(sv[1]);
+	const struct timespec ts = {0, 5000000L};
+	nanosleep(&ts, NULL);
+	char buf[16];
+	ssize_t n = c_read_line(sv[0], buf, sizeof(buf));
+	close(sv[0]);
+	int status;
+	(void)waitpid(pid, &status, 0);
+	if (n != 5 || strcmp(buf, "55000") != 0)
+		fail("read line partial");
+}
+
+static void
+test_read_line_at_rewind(void)
+{
+	FILE *f = tmpfile();
+	if (!f) { fail("tmpfile"); return; }
+	fwrite("55000\n", 1, 6, f);
+	fflush(f);
+	char b1[16], b2[16];
+	ssize_t n1 = c_read_line_at(fileno(f), b1, sizeof(b1), 0);
+	ssize_t n2 = c_read_line_at(fileno(f), b2, sizeof(b2), 0);
+	fclose(f);
+	if (n1 != 5 || n2 != 5
+	    || strcmp(b1, "55000") != 0 || strcmp(b2, "55000") != 0)
+		fail("read line at rewind");
+}
+
+static void
+test_write_full_big(void)
+{
+	FILE *f = tmpfile();
+	if (!f) { fail("tmpfile"); return; }
+	char *big = malloc(IO_BIG);
+	if (!big) { fclose(f); fail("malloc"); return; }
+	memset(big, 'A', IO_BIG);
+	ssize_t n = c_write_full(fileno(f), big, IO_BIG);
+	off_t sz = lseek(fileno(f), 0, SEEK_END);
+	free(big);
+	fclose(f);
+	if (n != (ssize_t)IO_BIG || sz != (off_t)IO_BIG)
+		fail("write full big");
+}
+
+/*
+ * A small socket send buffer forces write() to return short counts;
+ * the child drains concurrently so c_write_full can finish the loop.
+ */
+static void
+test_write_full_partial(void)
+{
+	int sv[2];
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1) {
+		fail("socketpair");
+		return;
+	}
+	int sndbuf = 4096;
+	(void)setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof(sndbuf));
+	pid_t pid = fork();
+	if (pid == -1) {
+		fail("fork");
+		close(sv[0]);
+		close(sv[1]);
+		return;
+	}
+	if (pid == 0) {
+		close(sv[0]);
+		size_t total = 0;
+		char rbuf[1024];
+		while (total < IO_BIG) {
+			ssize_t n = read(sv[1], rbuf, sizeof(rbuf));
+			if (n <= 0)
+				break;
+			total += (size_t)n;
+		}
+		close(sv[1]);
+		_exit(total == IO_BIG ? 0 : 1);
+	}
+	close(sv[1]);
+	char *big = malloc(IO_BIG);
+	if (!big) {
+		close(sv[0]);
+		(void)waitpid(pid, NULL, 0);
+		fail("malloc");
+		return;
+	}
+	memset(big, 'B', IO_BIG);
+	ssize_t n = c_write_full(sv[0], big, IO_BIG);
+	close(sv[0]);
+	free(big);
+	int status = 0;
+	(void)waitpid(pid, &status, 0);
+	if (n != (ssize_t)IO_BIG || !WIFEXITED(status)
+	    || WEXITSTATUS(status) != 0)
+		fail("write full partial");
+}
+
+static void
+test_write_full_bad_fd(void)
+{
+	if (c_write_full(-1, "x", 1) != -1)
+		fail("write full bad fd");
+}
+
+static void
+test_pwrite_full(void)
+{
+	FILE *f = tmpfile();
+	if (!f) { fail("tmpfile"); return; }
+	const char src[] = "1234567";
+	ssize_t n = c_pwrite_full(fileno(f), src, sizeof(src) - 1, 0);
+	off_t sz = lseek(fileno(f), 0, SEEK_END);
+	char dst[sizeof(src)] = "";
+	ssize_t rn = pread(fileno(f), dst, sizeof(src) - 1, 0);
+	fclose(f);
+	if (n != (ssize_t)(sizeof(src) - 1)
+	    || sz != (off_t)(sizeof(src) - 1)
+	    || rn != (ssize_t)(sizeof(src) - 1)
+	    || strcmp(dst, src) != 0)
+		fail("pwrite full");
+}
+
+static void
+test_pwrite_full_bad_fd(void)
+{
+	if (c_pwrite_full(-1, "x", 1, 0) != -1)
+		fail("pwrite full bad fd");
+}
+
+static void
+test_temp_fd_get_short_data(void)
+{
+	FILE *f = tmpfile();
+	if (!f) { fail("tmpfile"); return; }
+	fwrite("55", 1, 2, f);
+	fflush(f);
+	unsigned int result = c_temp_fd_get(fileno(f));
+	fclose(f);
+	if (result != (unsigned int)-1)
+		fail("short temp data -> -1");
+}
+
+static void
+test_temp_fd_get_empty(void)
+{
+	FILE *f = tmpfile();
+	if (!f) { fail("tmpfile"); return; }
+	unsigned int result = c_temp_fd_get(fileno(f));
+	fclose(f);
+	if (result != (unsigned int)-1)
+		fail("empty temp file -> -1");
+}
+
 int
 main(void)
 {
@@ -356,7 +577,6 @@ main(void)
 	TEST(test_temp_fd_get_hundred);
 	TEST(test_temp_fd_get_zero);
 	TEST(test_temp_fd_get_err);
-	TEST(test_temp_write_skip_sentinel);
 	TEST(test_temp_max_skip_failure);
 	TEST(test_step_get_spike);
 	TEST(test_step_get_hot_exceeded);
@@ -370,6 +590,19 @@ main(void)
 	TEST(test_fd_guard_mixed);
 	TEST(test_fd_guard_all_valid);
 	TEST(test_retry_loop_multiple_attempts);
+	TEST(test_read_line_basic);
+	TEST(test_read_line_no_newline);
+	TEST(test_read_line_empty);
+	TEST(test_read_line_bad_fd);
+	TEST(test_read_line_partial);
+	TEST(test_read_line_at_rewind);
+	TEST(test_write_full_big);
+	TEST(test_write_full_partial);
+	TEST(test_write_full_bad_fd);
+	TEST(test_pwrite_full);
+	TEST(test_pwrite_full_bad_fd);
+	TEST(test_temp_fd_get_short_data);
+	TEST(test_temp_fd_get_empty);
 	printf("\nResult: %u/%u passed.\n",
 	       tests_run - tests_failed, tests_run);
 	return tests_failed ? 1 : 0;

@@ -5,7 +5,7 @@ include config.mk
 LDFLAGS += $(LDFLAGS_CUDA)
 REQ += $(REQ_CUDA)
 
-REQ += config.h cpu.generated.h table-fans.generated.h table-temp.h path.h step.h temp.h
+REQ += config.h cpu.generated.h table-fans.generated.h table-temp.h path.h step.h temp.h util.h
 
 CFLAGS_DEBUG = -DDEBUG=1 -DEXIT_SLOW=1
 CFLAGS = -g -O2 -march=native -flto -fanalyzer -Wno-unknown-warning-option -Warray-bounds -Wnull-dereference -Wformat -Wunused -Wwrite-strings
