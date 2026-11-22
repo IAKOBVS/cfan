@@ -38,6 +38,7 @@ sudo make install # strips, installs to /usr/local/bin
 
 - **CUDA** is `#define`d in `config.def.h` but link flags are commented out in `config.def.mk`. Run `make enable-cuda` to uncomment both, or `make disable-cuda` to undo.
 - **Sysfs paths MUST start with `/sys/devices/platform/`** (not `/sys/class/`). The `path_sysfs_resolve` function globs the numeric hwmon/thermal suffix that may change across reboots. Use `realpath` to resolve a `/sys/class/` link to its platform path.
+- **CPU temp needs the `coretemp` kernel driver loaded**, not lm-sensors. `lm_sensors.service` loads it at boot but its `ExecStop` (`modprobe -qabr $HWMON_MODULES`) unloads it, making the sensor vanish mid-run. Without a driver there is no `/sys` temp to read — `getcpufile` exits 1 and prints a hint. Note: both temp and fan fds are held open and are *not* re-opened — if a driver is unloaded at runtime, cfan dies on the next read/write (`c_temp_fd_get`/`c_speeds_set`).
 - `defoverride` saves your running `config.h`/`table-temp.h` back to the `.def.h` originals — run it when you want to preserve changes for git.
 
 ## Changelog

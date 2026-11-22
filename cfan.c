@@ -44,14 +44,14 @@ c_temp_sysfs_max_get(void)
 	unsigned int valid = 0;
 	for (unsigned int i = 0, curr; i < LEN(c_table_temps); ++i) {
 		curr = c_temp_fd_get(c_temp_fds[i]);
-#if CFAN_PRINT_TEMP_CPU
-		if (i == CFAN_TEMP_CPU_IDX)
-			global_temp_cpu_max = curr;
-#endif
 		if (unlikely(curr == (unsigned int)-1)) {
 			DBG(fprintf(stderr, "%s:%d:%s: failed to get temperature from %s.\n", __FILE__, __LINE__, ASSERT_FUNC, c_table_temps[i]));
 			continue;
 		}
+#if CFAN_PRINT_TEMP_CPU
+		if (i == CFAN_TEMP_CPU_IDX)
+			global_temp_cpu_max = curr;
+#endif
 		max = MAX(max, curr);
 		++valid;
 		DBG(fprintf(stderr, "%s:%d:%s: getting temperature: %d from %s.\n", __FILE__, __LINE__, ASSERT_FUNC, curr, c_table_temps[i]));
@@ -335,17 +335,13 @@ c_speed_get(unsigned int temp)
 static int
 c_temp_write(int fd, unsigned int temp, unsigned int *old_temp_len)
 {
+	if (unlikely(temp == (unsigned int)-1))
+		return 0;
 	char buf[8];
 	unsigned int size = c_utoa_le3_p(temp, buf) - buf;
 	/* Print milidegrees, like sysfs. */
-	buf[size] = '0';
-	++size;
-	buf[size] = '0';
-	++size;
-	buf[size] = '0';
-	++size;
-	buf[size] = '\n';
-	++size;
+	memcpy(buf, "000\n", 4);
+	size += 4;
 	if (unlikely(size != *old_temp_len)) {
 		*old_temp_len = size;
 		if (unlikely(ftruncate(fd, size) < 0)) {

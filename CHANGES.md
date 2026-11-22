@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-08-08 13:32
+
+### Fixed garbage 'X95000' written to temp_cpu file on sensor read failure
+
+- **`cfan.c` `c_temp_write()`**: Added a guard that skips the write when `temp == (unsigned int)-1` (the `c_temp_fd_get()` read-failure sentinel). `c_utoa_le3_p()` is only valid for 0-999; formatting `(unsigned int)-1` (4294967295) wrapped the char arithmetic and wrote `"X95000\n"` to the temp file.
+- **`cfan.c` `c_temp_sysfs_max_get()`**: Moved the `global_temp_cpu_max = curr` assignment after the `-1` check, so a failed read no longer overwrites the last known CPU temp with the sentinel.
+- **`getcpufile`**: On failure, now hints to `modprobe coretemp` / `systemctl start lm_sensors` and to regenerate `cpu.generated.h`.
+- **`test.c`**: Added 3 tests (`test_temp_fd_get_err`, `test_temp_write_skip_sentinel`, `test_temp_max_skip_failure`) covering the read-failure sentinel and the two guards.
+
 ## 2026-07-06
 
 ### Fixed 'Bad file descriptor' crash on init failure

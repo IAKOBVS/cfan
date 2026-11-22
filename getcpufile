@@ -8,7 +8,10 @@ for file in $files; do
 	fi
 done
 echo "getcpufile: $pkg_temp not found. in $files!"
-echo 'Need to manually add TEMP_FILE_CPU macro to cpu.generated.h.'
+echo 'Load the CPU temp driver first: sudo modprobe coretemp'
+echo '  (or: sudo systemctl start lm_sensors)'
+echo 'Then remove cpu.generated.h and run make again.'
+echo 'Alternatively, add TEMP_FILE_CPU manually to cpu.generated.h.'
 echo 'Example cpu.generated.h:'
 echo '#define TEMP_FILE_CPU "/path/to/cpu_temp'
 exit 1

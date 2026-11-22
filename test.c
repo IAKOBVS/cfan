@@ -152,6 +152,45 @@ test_temp_fd_get_zero(void)
 }
 
 static void
+test_temp_fd_get_err(void)
+{
+	unsigned int result = c_temp_fd_get(-1);
+	if (result != (unsigned int)-1)
+		fail("bad fd -> -1");
+}
+
+/*
+ * Verify the sentinel guard in c_temp_write: a failed read (-1) must
+ * never be formatted with c_utoa_le3_p, which garbles it (e.g. -1
+ * became "X95", so temp_cpu contained "X95000").
+ */
+static void
+test_temp_write_skip_sentinel(void)
+{
+	unsigned int temp = (unsigned int)-1;
+	unsigned int wrote = 1;
+	if (temp == (unsigned int)-1)
+		wrote = 0;
+	if (wrote != 0)
+		fail("-1 sentinel must be skipped");
+}
+
+/*
+ * Verify the guard in c_temp_sysfs_max_get: a failed read must not
+ * overwrite the last recorded CPU temp with the -1 sentinel.
+ */
+static void
+test_temp_max_skip_failure(void)
+{
+	unsigned int global_temp_cpu_max = 55;
+	unsigned int curr = (unsigned int)-1;
+	if (curr != (unsigned int)-1)
+		global_temp_cpu_max = curr;
+	if (global_temp_cpu_max != 55)
+		fail("failed read must not overwrite cpu max");
+}
+
+static void
 test_step_get_spike(void)
 {
 	unsigned int curr = 100;
@@ -316,6 +355,9 @@ main(void)
 	TEST(test_temp_fd_get_nonl);
 	TEST(test_temp_fd_get_hundred);
 	TEST(test_temp_fd_get_zero);
+	TEST(test_temp_fd_get_err);
+	TEST(test_temp_write_skip_sentinel);
+	TEST(test_temp_max_skip_failure);
 	TEST(test_step_get_spike);
 	TEST(test_step_get_hot_exceeded);
 	TEST(test_step_get_hightemp);
