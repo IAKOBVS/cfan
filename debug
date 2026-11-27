@@ -1,5 +1,5 @@
 #!/bin/sh
 BIN=cfan
 sudo killall "$BIN"
-make debug
+python3 build.py debug
 sudo ./$BIN-debug $@

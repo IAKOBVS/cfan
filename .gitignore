@@ -2,10 +2,17 @@
 cfan-print
 cfan
 cfan-debug
+cfan-test
+cfan-test-legacy-nvml
+build.ninja
+.ninja_log
+.ninja_deps
 config.h
 config.mk
 table-temp.h
 *.generated.h
+
+__pycache__/
 
 # Prerequisites
 *.d
