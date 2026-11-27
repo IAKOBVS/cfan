@@ -5,6 +5,25 @@
 #include "util.h"
 #include <unistd.h>
 
+/**
+ * @brief c_temp_fd_get: read a sysfs millidegree temperature from an open fd.
+ *
+ * Reads line at offset 0, strips trailing "000" millidegrees, NUL-terminates,
+ * and parses with c_atou_le3.
+ *
+ * @pre fd refers to readable sysfs temp file containing millidegrees.
+ * @param int fd Open file descriptor.
+ *
+ * @return unsigned int Temperature in degrees C, or (unsigned int)-1 on read/format failure.
+ * @post File offset unchanged by pread semantics; returns parsed Celsius value.
+ * @par Side Effects:
+ *   Reads from file descriptor.
+ * @par Threading and Reentrancy:
+ *   Reentrant; no shared mutable state.
+ *
+ * @note Requires at least one digit before the trailing "000".
+ * @anchor spec_c_temp_fd_get
+ */
 static unsigned int
 c_temp_fd_get(int fd)
 {

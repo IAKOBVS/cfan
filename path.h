@@ -34,6 +34,26 @@
 
 #	include "macros.h"
 
+/**
+ * @brief u_stpcpy_len: copy up to n bytes and return pointer to written end.
+ *
+ * Copies bytes from src to dst until n bytes copied or NUL encountered.
+ *
+ * @pre dst and src are valid pointers; regions do not overlap improperly; n>=0.
+ * @param char *dst Destination buffer.
+ * @param const char *src Source string/buffer.
+ * @param size_t n Maximum bytes to copy.
+ *
+ * @return char * Pointer to dst + number of bytes copied.
+ * @post dst contains n copied bytes followed by an explicit NUL at dst+n.
+ * @par Side Effects:
+ *   Writes to dst memory.
+ * @par Threading and Reentrancy:
+ *   Reentrant.
+ *
+ * @note Internal helper for path_sysfs_resolve.
+ * @anchor spec_u_stpcpy_len
+ */
 static ATTR_INLINE char *
 u_stpcpy_len(char *dst, const char *src, size_t n)
 {
@@ -51,6 +71,25 @@ u_stpcpy_len(char *dst, const char *src, size_t n)
  * Filename should start with /sys/devices/platform.
  *
  * Example filename: /sys/devices/platform/coretemp.0/hwmon/hwmon2/temp1_input */
+/**
+ * @brief path_sysfs_resolve: resolve a sysfs glob-like path to a concrete device path.
+ *
+ * Copies filename into scratch buffer, replaces hwmon[0-9]* / thermal_zone[0-9]* segments
+ * via glob(), and returns malloc'd resolved path or original filename on no-match.
+ *
+ * @pre filename is a NUL-terminated path; GLOB_BRACE patterns valid for host glob().
+ * @param const char *filename Input sysfs path, possibly containing numeric wildcard segment.
+ *
+ * @return char * Resolved malloc'd path, or original filename pointer when unresolved/unchanged; may DIE on glob error.
+ * @post Returned malloc'd path (if different) is owned by caller/process lifetime policy.
+ * @par Side Effects:
+ *   Calls glob/globfree, malloc/memcpy; may emit errors and DIE on glob failure.
+ * @par Threading and Reentrancy:
+ *   Not thread-safe if callers mutate returned global tables concurrently; uses no static mutable buffer.
+ *
+ * @note Only first hwmon/thermal_zone match is substituted.
+ * @anchor spec_path_sysfs_resolve
+ */
 static char *
 path_sysfs_resolve(const char *filename)
 {

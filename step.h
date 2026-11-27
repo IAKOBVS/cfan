@@ -5,8 +5,35 @@
 #include "macros.h"
 
 /* Spike step speed change per update (0-255). */
+/**
+ * @brief STEPUP_SPIKE: maximum speed increase per update during a short spike.
+ * @note Applied by c_step_get when the spike hysteresis is active.
+ * @anchor spec_STEPUP_SPIKE
+ */
 #define STEPUP_SPIKE 4
 
+/**
+ * @brief c_step_get: compute ramped fan speed and hot-seconds hysteresis state.
+ *
+ * Limits upward spikes during short hot intervals below SPIKE_TEMP_MAX and always
+ * limits downward changes to STEPDOWN_MAX.
+ *
+ * @pre curr_speed is non-NULL; speed values are in 0-255 domain.
+ * @param unsigned int *curr_speed In/out desired speed; adjusted to ramped speed.
+ * @param unsigned int last_speed Previously applied speed.
+ * @param unsigned int temp Current temperature in degrees C.
+ * @param unsigned int hot_secs Current hot-seconds counter.
+ *
+ * @return unsigned int Updated hot-seconds counter.
+ * @post *curr_speed contains ramp-limited speed; return value is 0 or hot_secs+1 on spike hold.
+ * @par Side Effects:
+ *   May write debug logs; mutates *curr_speed.
+ * @par Threading and Reentrancy:
+ *   Reentrant; no shared mutable state.
+ *
+ * @note Prevents rapid fan oscillation on short browser/load spikes.
+ * @anchor spec_c_step_get
+ */
 static ATTR_INLINE unsigned int
 c_step_get(unsigned int *curr_speed, unsigned int last_speed, unsigned int temp, unsigned int hot_secs)
 {
