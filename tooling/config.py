@@ -26,6 +26,7 @@ BASE_CFLAGS = (
     "-Wunused",
     "-Wwrite-strings",
 )
+DEV_DROPPED_CFLAGS = frozenset({"-march=native", "-flto", "-fanalyzer"})
 DEBUG_CFLAGS = ("-DDEBUG=1", "-DEXIT_SLOW=1", "-g")
 BASE_REQUIRED_HEADERS = (
     "config.h",
@@ -81,6 +82,8 @@ class BuildConfig:
     required_headers: tuple[str, ...]
     test_sources: tuple[str, ...]
     wrap_flags: tuple[str, ...]
+    profile: str = "release"
+    ccache: str | None = None
 
     @property
     def build_file(self) -> Path:
@@ -141,21 +144,40 @@ def _expand(value: str, values: dict[str, str], seen: frozenset[str] = frozenset
     return current.strip()
 
 
+def _resolve_profile() -> str:
+    profile = os.environ.get("CFAN_PROFILE", "release").strip().lower() or "release"
+    if profile not in {"release", "dev"}:
+        raise ValueError(f"unsupported CFAN_PROFILE={profile!r}; expected dev or release")
+    return profile
+
+
 def load_config(root: Path) -> BuildConfig:
     ensure_config_files(root)
+    try:
+        profile = _resolve_profile()
+    except ValueError as exc:
+        from .commands import BuildError
+
+        raise BuildError(str(exc)) from exc
     values = _parse_assignments((root / "config.mk").read_text(encoding="utf-8"))
     ldflags = tuple(shlex.split(_expand(values.get("LDFLAGS_CUDA", ""), values)))
     extra_headers = tuple(_expand(values.get("REQ_CUDA", ""), values).split())
     cppflags = tuple(shlex.split(os.environ.get("CPPFLAGS", "")))
     env_ldflags = tuple(shlex.split(os.environ.get("LDFLAGS", "")))
+    cflags = BASE_CFLAGS
+    if profile == "dev":
+        cflags = tuple(flag for flag in BASE_CFLAGS if flag not in DEV_DROPPED_CFLAGS)
+    ccache = shutil.which("ccache")
     return BuildConfig(
         root=root,
         cc=os.environ.get("CC", "cc"),
-        cflags=BASE_CFLAGS,
+        cflags=cflags,
         debugflags=DEBUG_CFLAGS,
         cppflags=cppflags,
         ldflags=ldflags + env_ldflags,
         required_headers=BASE_REQUIRED_HEADERS + extra_headers,
         test_sources=TEST_SOURCES,
         wrap_flags=TEST_WRAP_FLAGS,
+        profile=profile,
+        ccache=ccache,
     )

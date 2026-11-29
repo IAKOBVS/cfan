@@ -438,6 +438,7 @@ test_atou_le3_3digit(void)
 static void
 test_utoa_le3_1digit(void)
 {
+	/* spec_c_utoa_le3_p */
 	char buf[4] = {0}, buf2[4] = {0}, buf3[4] = {0};
 	if (c_utoa_le3_p(0, buf) != buf + 1 || strcmp(buf, "0") != 0) fail("utoa0");
 	if (c_utoa_le3_p(5, buf2) != buf2 + 1 || strcmp(buf2, "5") != 0) fail("5");
@@ -1022,6 +1023,7 @@ temp_fixed_source(void)
 static void
 test_temp_sysfs_max_valid(void)
 {
+	/* spec_c_temp_sysfs_max_get */
 	fixture_reset();
 	c_temp_fds[0] = open(temp_paths[0], O_RDONLY);
 	c_temp_fds[1] = open(sysfs_resolved_path, O_RDONLY);
@@ -1049,6 +1051,7 @@ test_temp_sysfs_max_partial(void)
 static void
 test_temp_max_valid(void)
 {
+	/* spec_c_temp_max_get */
 	fixture_reset();
 	c_temp_fds[0] = open(temp_paths[0], O_RDONLY);
 	CHECK(c_temp_max_get() == 72, "max across sysfs and NVML sources");
@@ -1131,6 +1134,7 @@ test_fanspeed_get_missing(void)
 static void
 test_fanspeed_max_valid(void)
 {
+	/* spec_c_fanspeed_max_get */
 	fixture_reset();
 	write_file(fan_paths[0], "77\n", 3);
 	write_file(fan_paths[1], "123\n", 4);

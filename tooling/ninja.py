@@ -32,9 +32,17 @@ def write_build_file(
         if Path(source).name != "test.c"
     )
     test_ldflags = f"{_flags(config.ldflags)} {_flags(config.wrap_flags)}".strip()
+    launcher = f"{config.ccache} " if config.ccache else ""
+    compile_cmd = f"{launcher}$cc $cflags $cppflags -MMD -MF $out.d -c $in -o $out"
+    compile_debug_cmd = (
+        f"{launcher}$cc $debugflags $cflags $cppflags -MMD -MF $out.d -c $in -o $out"
+    )
+    link_cmd = "$cc -o $out $in $cflags $ldflags"
     lines = [
         "ninja_required_version = 1.11",
         f"cc = {config.cc}",
+        f"ccache = {config.ccache or ''}",
+        f"profile = {config.profile}",
         f"cflags = {_flags(config.cflags)}",
         f"debugflags = {_flags(config.debugflags)}",
         f"cppflags = {_flags(config.cppflags)}",
@@ -42,23 +50,33 @@ def write_build_file(
         f"testldflags = {test_ldflags}",
         "",
         "rule cc",
-        "  command = $cc -o $out $in $cflags $cppflags $ldflags -MMD -MF $out.d",
+        f"  command = {compile_cmd}",
         "  depfile = $out.d",
         "  deps = gcc",
         "  description = CC $out",
         "",
         "rule ccdebug",
-        "  command = $cc -o $out $in $debugflags $cflags $cppflags $ldflags -MMD -MF $out.d",
+        f"  command = {compile_debug_cmd}",
         "  depfile = $out.d",
         "  deps = gcc",
         "  description = CC $out",
         "",
-        f"build cfan: cc cfan.c | {required}",
-        f"build cfan-print: cc cfan-print.c | {required}",
-        f"build cfan-debug: ccdebug cfan.c | {required}",
-        f"build cfan-test: cc {normal_source} | {_paths(normal_headers)}",
+        "rule link",
+        f"  command = {link_cmd}",
+        "  description = LINK $out",
+        "",
+        f"build cfan.o: cc cfan.c | {required}",
+        f"build cfan-print.o: cc cfan-print.c | {required}",
+        f"build cfan-debug.o: ccdebug cfan.c | {required}",
+        f"build cfan-test.o: cc {normal_source} | {_paths(normal_headers)}",
+        f"build cfan-test-legacy-nvml.o: cc {legacy_source} | {_paths(legacy_headers)}",
+        "",
+        "build cfan: link cfan.o",
+        "build cfan-print: link cfan-print.o",
+        "build cfan-debug: link cfan-debug.o",
+        "build cfan-test: link cfan-test.o",
         "  ldflags = $testldflags",
-        f"build cfan-test-legacy-nvml: cc {legacy_source} | {_paths(legacy_headers)}",
+        "build cfan-test-legacy-nvml: link cfan-test-legacy-nvml.o",
         "  ldflags = $testldflags",
         "",
         "default cfan cfan-print",

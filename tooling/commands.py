@@ -13,6 +13,48 @@ from .ninja import write_build_file
 from .overlay import LEGACY_OVERLAY_DIR, OVERLAY_DIR, prepare_overlays
 
 _ANCHOR = re.compile(r"@anchor\s+(spec_[A-Za-z0-9_]+)")
+_TEST = re.compile(r"\bTEST\((test_[A-Za-z0-9_]+)\)")
+_SPEC_TOKEN = re.compile(r"\bspec_[A-Za-z0-9_]+\b")
+# Non-function/spec-only anchors that do not require a registered TEST case.
+# These are string globals, macros, typedefs, enums, globals, and config tables.
+_SPEC_CHECK_EXEMPT = frozenset({
+    "spec_ASSERT_FUNC",
+    "spec_ATTR_INLINE",
+    "spec_ATTR_INLINE_",
+    "spec_DBG",
+    "spec_DIE",
+    "spec_DIE_GRACEFUL",
+    "spec_HAS_ATTRIBUTE",
+    "spec_HAS_BUILTIN",
+    "spec_HAVE_NANOSLEEP",
+    "spec_LEN",
+    "spec_MAX",
+    "spec_MIN",
+    "spec_NVML_HEADER",
+    "spec_NV_DIE_GRACEFUL",
+    "spec_PWM_ENABLE",
+    "spec_STEPUP_SPIKE",
+    "spec_S_LEN",
+    "spec_S_LITERAL",
+    "spec_TO_PWM",
+    "spec_USE_NVML_DEVICEGETTEMPERATUREV",
+    "spec_c_table_temptospeed_high",
+    "spec_c_table_temptospeed_med",
+    "spec_cfan_globals",
+    "spec_cfan_print_macros",
+    "spec_cfan_temp_cpu_globals",
+    "spec_config_controls",
+    "spec_config_paths",
+    "spec_fn_temp",
+    "spec_fn_temp_init",
+    "spec_likely_unlikely",
+    "spec_nv_device",
+    "spec_nv_device_count",
+    "spec_nv_inited",
+    "spec_nv_ret",
+    "spec_points_med",
+    "spec_usage",
+})
 _GENERATED_HEADERS = (
     ("cpu.generated.h", "getcpufile"),
     ("table-fans.generated.h", "getpwmfiles"),
@@ -184,6 +226,17 @@ def uninstall(root: Path) -> None:
         raise BuildError(f"uninstall failed for {target}: {exc}") from exc
 
 
+def _spec_anchor_base(anchor: str) -> str:
+    for prefix in ("spec_c_", "spec_"):
+        if anchor.startswith(prefix):
+            return anchor[len(prefix):]
+    return anchor
+
+
+def _normalize_spec_name(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
 def spec_check(root: Path) -> None:
     paths = sorted((*root.glob("*.c"), *root.glob("*.h")))
     paths.extend(sorted((root / "tests").glob("*.c")))
@@ -196,7 +249,42 @@ def spec_check(root: Path) -> None:
     duplicates = sorted(name for name, count in Counter(anchors).items() if count > 1)
     if duplicates:
         raise BuildError("duplicate spec anchors: " + ", ".join(duplicates))
-    print(f"spec-check: {len(anchors)} unique anchors")
+
+    test_path = root / "test.c"
+    if not test_path.exists():
+        raise BuildError("missing test.c for spec traceability")
+    test_text = test_path.read_text(encoding="utf-8")
+    registered_tests = _TEST.findall(test_text)
+    if not registered_tests:
+        raise BuildError("no TEST(...) cases found in test.c")
+    referenced_specs = set(_SPEC_TOKEN.findall(test_text))
+    normalized_tests = [_normalize_spec_name(name) for name in registered_tests]
+
+    missing: list[str] = []
+    for anchor in sorted(set(anchors)):
+        if anchor in _SPEC_CHECK_EXEMPT:
+            continue
+        if anchor in referenced_specs:
+            continue
+        base = _spec_anchor_base(anchor)
+        for suffix in ("_cfan_print", "_cfan"):
+            if base.endswith(suffix):
+                base = base[: -len(suffix)]
+                break
+        needle = _normalize_spec_name(base)
+        if needle and any(needle in test_name for test_name in normalized_tests):
+            continue
+        missing.append(anchor)
+    if missing:
+        raise BuildError(
+            "unmapped spec anchors (add TEST coverage or explicit exemption): "
+            + ", ".join(missing)
+        )
+    print(
+        f"spec-check: {len(set(anchors))} unique anchors, "
+        f"{len(registered_tests)} registered tests, "
+        f"{len(_SPEC_CHECK_EXEMPT)} exemptions"
+    )
 
 
 COMMANDS: dict[str, Callable[[Path], None]] = {
