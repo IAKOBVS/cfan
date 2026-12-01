@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .config import BuildConfig
+from .config import HARNESS_HEADERS, TEST_GROUPS, BuildConfig
+from .overlay import write_runners
 
 
 def _flags(values: tuple[str, ...]) -> str:
@@ -19,25 +20,17 @@ def write_build_file(
     legacy_overlay: Path,
 ) -> Path:
     required = _flags(config.required_headers)
-    normal_source = normal_overlay / "test.c"
-    legacy_source = legacy_overlay / "test.c"
-    normal_headers = tuple(
-        normal_overlay / Path(source).name
-        for source in config.test_sources
-        if Path(source).name != "test.c"
-    )
-    legacy_headers = tuple(
-        legacy_overlay / Path(source).name
-        for source in config.test_sources
-        if Path(source).name != "test.c"
-    )
-    test_ldflags = f"{_flags(config.ldflags)} {_flags(config.wrap_flags)}".strip()
     launcher = f"{config.ccache} " if config.ccache else ""
     compile_cmd = f"{launcher}$cc $cflags $cppflags -MMD -MF $out.d -c $in -o $out"
     compile_debug_cmd = (
         f"{launcher}$cc $debugflags $cflags $cppflags -MMD -MF $out.d -c $in -o $out"
     )
+    compile_test_cmd = f"{launcher}$cc $cflags $testcppflags -MMD -MF $out.d -c $in -o $out"
     link_cmd = "$cc -o $out $in $cflags $ldflags"
+    test_ldflags = f"{_flags(config.ldflags)} {_flags(config.wrap_flags)}".strip()
+    include_dir = config.root / "test/include"
+    normal_entries = write_runners(config.root, normal_overlay)
+    legacy_entries = write_runners(config.root, legacy_overlay)
     lines = [
         "ninja_required_version = 1.11",
         f"cc = {config.cc}",
@@ -61,6 +54,12 @@ def write_build_file(
         "  deps = gcc",
         "  description = CC $out",
         "",
+        "rule cctest",
+        f"  command = {compile_test_cmd}",
+        "  depfile = $out.d",
+        "  deps = gcc",
+        "  description = CC $out",
+        "",
         "rule link",
         f"  command = {link_cmd}",
         "  description = LINK $out",
@@ -68,19 +67,44 @@ def write_build_file(
         f"build cfan.o: cc cfan.c | {required}",
         f"build cfan-print.o: cc cfan-print.c | {required}",
         f"build cfan-debug.o: ccdebug cfan.c | {required}",
-        f"build cfan-test.o: cc {normal_source} | {_paths(normal_headers)}",
-        f"build cfan-test-legacy-nvml.o: cc {legacy_source} | {_paths(legacy_headers)}",
-        "",
-        "build cfan: link cfan.o",
-        "build cfan-print: link cfan-print.o",
-        "build cfan-debug: link cfan-debug.o",
-        "build cfan-test: link cfan-test.o",
-        "  ldflags = $testldflags",
-        "build cfan-test-legacy-nvml: link cfan-test-legacy-nvml.o",
-        "  ldflags = $testldflags",
-        "",
-        "default cfan cfan-print",
-        "",
     ]
+
+    normal_binaries: list[str] = []
+    legacy_binaries: list[str] = []
+    for prefix, entries, overlay, binaries in (
+        ("cfan-test", normal_entries, normal_overlay, normal_binaries),
+        ("cfan-test-legacy-nvml", legacy_entries, legacy_overlay, legacy_binaries),
+    ):
+        overlay_inputs = tuple(
+            overlay / Path(source).name for source in config.test_sources
+        )
+        for group, runner, contracts in entries:
+            object_name = f"{prefix}-{group.key}.o"
+            binary_name = f"{prefix}-{group.key}"
+            dependencies = overlay_inputs + tuple(config.root / header for header in HARNESS_HEADERS) + contracts
+            test_cppflags = f"-I {overlay} -I {include_dir}"
+            lines.extend(
+                [
+                    f"build {object_name}: cctest {runner} | {_paths(dependencies)}",
+                    f"  testcppflags = {test_cppflags}",
+                    f"build {binary_name}: link {object_name}",
+                    "  ldflags = $testldflags",
+                ]
+            )
+            binaries.append(binary_name)
+        lines.append("")
+
+    lines.extend(
+        [
+            "build cfan: link cfan.o",
+            "build cfan-print: link cfan-print.o",
+            "build cfan-debug: link cfan-debug.o",
+            f"build cfan-test: phony {_paths(tuple(normal_binaries))}",
+            f"build cfan-test-legacy-nvml: phony {_paths(tuple(legacy_binaries))}",
+            "",
+            "default cfan cfan-print",
+            "",
+        ]
+    )
     config.build_file.write_text("\n".join(lines), encoding="utf-8")
     return config.build_file

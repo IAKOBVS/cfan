@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-27 23:13
+
+### Test rigor phase: contracts, direct tests, and integration coverage
+
+- **`TEST-PLAN.md`**: Added the required plan before changing tests; inventoried 40 functions (plus the `usage` string global), recorded the 42/42 baseline with only 8 directly tested functions, and specified harness/test designs.
+- **`test.c`**: Expanded from 42 to 135 registered cases. The harness now compiles the real `cfan.c`, `cfan-print.c`, and `curve.c` through a generated overlay, with syscall wraps, child-process capture, injected NVML state, direct function tests, NVML variant tests, and two end-to-end integration cases.
+- **`tests/fake_nvml.h`**: Added a test-only NVML shim so GPU paths run without CUDA hardware or NVML headers.
+- **`Makefile`**: Generates the overlay under `/tmp/opencode`, adds `make check-legacy-nvml` for the legacy NVML API, and makes `test` a phony rebuild target so variant switches cannot reuse a stale binary.
+- **Contracts**: Added/updated Doxygen contracts in `curve.c`, `gpu-nvidia.h`, `macros.h`, `step.h`, `util.h`, `temp.h`, `path.h`, `cfan.c`, and `cfan-print.c`. Corrected the `path.h` `u_stpcpy_len` postcondition, the `c_gets_len` note, and the `TO_PWM`/`USE_NVML_DEVICEGETTEMPERATUREV` contracts to match implementation.
+- **Docs**: Corrected stale test counts in `AGENTS.md` and `CHANGES.md`.
+- **Verification**: `make check` 135/135 passed; `make check-legacy-nvml` 135/135 passed; `make` succeeded with the four pre-existing unused-function warnings. No production logic was changed.
+
 ## 2026-11-22 22:45
 
 ### Removed precondition assert from c_temp_write
@@ -23,7 +35,7 @@
 - **`cfan.c` `c_puts_len()`, `c_speeds_set()`, `c_temp_write()`**: Use `c_write_full()`/`c_pwrite_full()` so short writes are completed instead of being ignored or killing the daemon.
 - **`cfan-print.c` `find_curve()`**: Uses `c_read_line()`; removes the unterminated-buffer `strchr`/`strcmp` risk.
 - **`Makefile`**: Added `util.h` to `REQ` so edits to it rebuild `cfan` and `cfan-print`.
-- **`test.c`**: Added 13 regression tests covering line reads (with/without newline, empty, bad fd, forced short read via `socketpair`, `pread` rewind), full writes (large buffer, forced short write via small `SO_SNDBUF`, bad fd), `pwrite` (contents/offset, bad fd), and truncated/empty temperature files. `fail()` now prints the failing check name. 38/38 tests pass.
+- **`test.c`**: Added 13 regression tests covering line reads (with/without newline, empty, bad fd, forced short read via `socketpair`, `pread` rewind), full writes (large buffer, forced short write via small `SO_SNDBUF`, bad fd), `pwrite` (contents/offset, bad fd), and truncated/empty temperature files. `fail()` now prints the failing check name. 42/42 tests pass.
 
 ## 2026-08-08 13:32
 

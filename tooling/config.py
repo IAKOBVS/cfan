@@ -42,7 +42,6 @@ TEST_SOURCES = (
     "cfan.c",
     "cfan-print.c",
     "curve.c",
-    "test.c",
     "config.h",
     "macros.h",
     "util.h",
@@ -69,6 +68,38 @@ TEST_WRAP_FLAGS = (
     "-Wl,--wrap=nanosleep",
     "-Wl,--wrap=calloc",
 )
+@dataclass(frozen=True)
+class TestGroup:
+    key: str
+    path: Path
+    sources: tuple[tuple[str, str | None], ...]
+    headers: tuple[str, ...] = ()
+
+
+TEST_GROUPS = (
+    TestGroup("unit-util-util", Path("test/unit/util/util"), (), ("util.h",)),
+    TestGroup("unit-step-step", Path("test/unit/step/step"), (), ("step.h",)),
+    TestGroup("unit-temp-temp", Path("test/unit/temp/temp"), (), ("temp.h",)),
+    TestGroup("unit-path-path", Path("test/unit/path/path"), (), ("path.h",)),
+    TestGroup("unit-cfan-cfan", Path("test/unit/cfan/cfan"), (("cfan.c", "cfan_main"),)),
+    TestGroup(
+        "unit-cfan-print-cfan-print",
+        Path("test/unit/cfan-print/cfan-print"),
+        (("cfan.c", "cfan_main"), ("cfan-print.c", "cfan_print_main")),
+    ),
+    TestGroup("unit-curve-curve", Path("test/unit/curve/curve"), (("curve.c", None),)),
+    TestGroup(
+        "unit-gpu-nvidia-gpu-nvidia",
+        Path("test/unit/gpu-nvidia/gpu-nvidia"),
+        (("cfan.c", "cfan_main"),),
+    ),
+    TestGroup(
+        "integration-cfan-cfan",
+        Path("test/integration/cfan/cfan"),
+        (("cfan.c", "cfan_main"), ("cfan-print.c", "cfan_print_main")),
+    ),
+)
+HARNESS_HEADERS = ("test/include/harness.h", "test/include/fixture_cfan.h")
 
 
 @dataclass(frozen=True)

@@ -8,12 +8,12 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from .config import ensure_config_files, load_config
+from .config import TEST_GROUPS, ensure_config_files, load_config
 from .ninja import write_build_file
 from .overlay import LEGACY_OVERLAY_DIR, OVERLAY_DIR, prepare_overlays
 
 _ANCHOR = re.compile(r"@anchor\s+(spec_[A-Za-z0-9_]+)")
-_TEST = re.compile(r"\bTEST\((test_[A-Za-z0-9_]+)\)")
+_CONTRACT = re.compile(r"\b(contract_[A-Za-z0-9_]+)\(void\)")
 _SPEC_TOKEN = re.compile(r"\bspec_[A-Za-z0-9_]+\b")
 # Non-function/spec-only anchors that do not require a registered TEST case.
 # These are string globals, macros, typedefs, enums, globals, and config tables.
@@ -122,14 +122,20 @@ def test(root: Path) -> None:
     _build_targets(root, ("cfan-test",))
 
 
+def _test_binaries(root: Path, prefix: str) -> tuple[Path, ...]:
+    return tuple(root / f"{prefix}-{group.key}" for group in TEST_GROUPS)
+
+
 def check(root: Path) -> None:
     _build_targets(root, ("cfan-test",))
-    _run((str(root / "cfan-test"),), root)
+    for binary in _test_binaries(root, "cfan-test"):
+        _run((str(binary),), root)
 
 
 def check_legacy(root: Path) -> None:
     _build_targets(root, ("cfan-test-legacy-nvml",))
-    _run((str(root / "cfan-test-legacy-nvml"),), root)
+    for binary in _test_binaries(root, "cfan-test-legacy-nvml"):
+        _run((str(binary),), root)
 
 
 def _remove_artifacts(root: Path) -> None:
@@ -237,10 +243,27 @@ def _normalize_spec_name(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
+def _contract_files(root: Path) -> tuple[Path, ...]:
+    test_root = root / "test"
+    paths = sorted(test_root.rglob("*.c"))
+    if not paths:
+        raise BuildError("no contract files found under test/")
+    group_roots = {root / group.path for group in TEST_GROUPS}
+    for path in paths:
+        parts = path.relative_to(test_root).parts
+        if len(parts) < 4 or parts[0] not in {"unit", "integration"}:
+            raise BuildError(f"invalid contract path: {path.relative_to(root)}")
+        if "." in parts[-2] or parts[-1] != f"{path.stem}.c" or parts[-2] != path.stem:
+            raise BuildError(f"invalid contract path shape: {path.relative_to(root)}")
+        if path.parent.parent not in group_roots:
+            raise BuildError(f"contract outside configured groups: {path.relative_to(root)}")
+    return tuple(paths)
+
+
 def spec_check(root: Path) -> None:
     paths = sorted((*root.glob("*.c"), *root.glob("*.h")))
-    paths.extend(sorted((root / "tests").glob("*.c")))
     paths.extend(sorted((root / "tests").glob("*.h")))
+    paths.extend(sorted((root / "test").rglob("*.h")))
     anchors = [
         match.group(1)
         for path in paths
@@ -250,21 +273,27 @@ def spec_check(root: Path) -> None:
     if duplicates:
         raise BuildError("duplicate spec anchors: " + ", ".join(duplicates))
 
-    test_path = root / "test.c"
-    if not test_path.exists():
-        raise BuildError("missing test.c for spec traceability")
-    test_text = test_path.read_text(encoding="utf-8")
-    registered_tests = _TEST.findall(test_text)
-    if not registered_tests:
-        raise BuildError("no TEST(...) cases found in test.c")
-    referenced_specs = set(_SPEC_TOKEN.findall(test_text))
-    normalized_tests = [_normalize_spec_name(name) for name in registered_tests]
+    contracts = _contract_files(root)
+    registered: list[str] = []
+    markers: dict[str, Path] = {}
+    for path in contracts:
+        text = path.read_text(encoding="utf-8")
+        names = _CONTRACT.findall(text)
+        expected = f"contract_{path.stem}"
+        if names != [expected]:
+            raise BuildError(
+                f"expected exactly one {expected} in {path.relative_to(root)}, got {names}"
+            )
+        registered.extend(names)
+        for token in _SPEC_TOKEN.findall(text):
+            if token.startswith("spec_") and token not in markers:
+                markers[token] = path
 
     missing: list[str] = []
     for anchor in sorted(set(anchors)):
         if anchor in _SPEC_CHECK_EXEMPT:
             continue
-        if anchor in referenced_specs:
+        if anchor in markers:
             continue
         base = _spec_anchor_base(anchor)
         for suffix in ("_cfan_print", "_cfan"):
@@ -272,17 +301,24 @@ def spec_check(root: Path) -> None:
                 base = base[: -len(suffix)]
                 break
         needle = _normalize_spec_name(base)
-        if needle and any(needle in test_name for test_name in normalized_tests):
+        fallback = f"contract_{needle}"
+        if any(name == fallback or needle in _normalize_spec_name(name) for name in registered):
             continue
         missing.append(anchor)
     if missing:
         raise BuildError(
-            "unmapped spec anchors (add TEST coverage or explicit exemption): "
+            "unmapped spec anchors (add contract coverage or explicit exemption): "
             + ", ".join(missing)
         )
+    unresolved = sorted(
+        token for token in markers if token not in set(anchors) and token not in _SPEC_CHECK_EXEMPT
+    )
+    if unresolved:
+        raise BuildError("contract markers without spec anchors: " + ", ".join(unresolved))
     print(
         f"spec-check: {len(set(anchors))} unique anchors, "
-        f"{len(registered_tests)} registered tests, "
+        f"{len(registered)} registered contracts, "
+        f"{len(TEST_GROUPS)} groups, "
         f"{len(_SPEC_CHECK_EXEMPT)} exemptions"
     )
 

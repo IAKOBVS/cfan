@@ -35,37 +35,19 @@ config.h:
 table-temp.h:
 	cp table-temp.def.h $@
 
-TEST_NVML_LEGACY ?= 0
-ifeq ($(TEST_NVML_LEGACY),1)
-TEST_OVERLAY = /tmp/opencode/cfan-test-overlay-legacy
-else
-TEST_OVERLAY = /tmp/opencode/cfan-test-overlay
-endif
-TEST_SRC = cfan.c cfan-print.c curve.c test.c config.h macros.h util.h step.h temp.h path.h cfan.h gpu-nvidia.h table-temp.h table-temp.def.h cpu.generated.h table-fans.generated.h tests/fake_nvml.h
-TEST_WRAP = -Wl,--wrap=access,--wrap=glob,--wrap=signal,--wrap=open,--wrap=read,--wrap=pread,--wrap=write,--wrap=pwrite,--wrap=nanosleep,--wrap=calloc
+test:
+	python3 build.py test
 
-test: $(TEST_SRC)
-	mkdir -p $(TEST_OVERLAY)
-	cp $(filter-out tests/fake_nvml.h,$(TEST_SRC)) $(TEST_OVERLAY)/
-	cp tests/fake_nvml.h $(TEST_OVERLAY)/
-	sed 's|define NVML_HEADER .*|define NVML_HEADER "fake_nvml.h"|' gpu-nvidia.h > $(TEST_OVERLAY)/gpu-nvidia.h
-ifeq ($(TEST_NVML_LEGACY),1)
-	sed -i 's|define USE_NVML_DEVICEGETTEMPERATUREV 1|define USE_NVML_DEVICEGETTEMPERATUREV 0|' $(TEST_OVERLAY)/gpu-nvidia.h
-endif
-	sed 's|define CFAN_PATH .*|define CFAN_PATH "/tmp/opencode/cfan-test-runtime"|; s|define CFAN_PRINT_TEMP_CPU .*|define CFAN_PRINT_TEMP_CPU 1|' config.h > $(TEST_OVERLAY)/config.h
-	sed 's|/\* nv_temp_gpu_get_max, \*/|nv_temp_gpu_get_max,|; s|/\* nv_init, \*/|nv_init,|; s|static const fn_temp c_table_fn_temps\[\]|static fn_temp c_table_fn_temps[]|' table-temp.h > $(TEST_OVERLAY)/table-temp.h
-	$(CC) -o $@ $(TEST_OVERLAY)/test.c $(CFLAGS) $(CPPFLAGS) $(TEST_WRAP)
-
-check: test
-	./test
+check:
+	python3 build.py check
 
 check-legacy-nvml:
-	$(MAKE) TEST_NVML_LEGACY=1 check
+	python3 build.py check-legacy-nvml
 
 .PHONY: all debug test check check-legacy-nvml clean config enable-cuda disable-cuda install uninstall
 
 clean:
-	rm -f $(PROG) cfan-print test
+	rm -f $(PROG) cfan-print cfan-test cfan-test-*
 
 install: $(PROG) cfan-set-pwm cfan-print
 	chmod 755 $^
