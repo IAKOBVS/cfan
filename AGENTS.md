@@ -54,6 +54,11 @@ sudo make install # strips, installs to /usr/local/bin
 
 ## Architecture notes
 
+- GPU temperature arrives from `nvspeed` through `../binaryfs/binaryfs.h`
+  (`CFAN_TEMP_GPU_BFS`, default on): `c_temp_gpu_bfs_get()` does a
+  non-blocking `bfs_read_weak()` and returns `(unsigned int)-1` when the
+  counter is missing or out of curve range. Set `CFAN_TEMP_GPU_BFS 0` to use
+  the legacy `/tmp/nvspeed/temp` millidegree text file in `c_table_temps[]`.
 - `c_table_temps[]` — file paths for temperature sensors
 - `c_table_fn_temps[]` — function pointers for temperature reading (e.g. NVML GPU temps)
 - `c_table_fans[]` / `c_table_fans_enable[]` — PWM device files (generated)

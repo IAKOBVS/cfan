@@ -21,6 +21,14 @@
 #	define CFAN_FILE_CURVE "curve"
 #	define CFAN_FILE_LOCK "cfan.lock"
 
+/* GPU temperature source. binaryfs (see ../binaryfs/binaryfs.h) is the
+ * default: nvspeed publishes whole degrees Celsius as an int64 counter and
+ * cfan reads it with bfs_read_weak(), which never blocks. Set to 0 to read
+ * the legacy millidegree text file instead. */
+#	define CFAN_TEMP_GPU_BFS  1
+#	define CFAN_GPU_BFS_PATH  "/tmp/nvspeed/temp.bfs"
+#	define CFAN_GPU_TEMP_FILE "/tmp/nvspeed/temp"
+
 /* Fan speed: 0-255
  * c_table_temptospeed[temperature] = speed */
 static const unsigned char c_table_temptospeed_med[] = {

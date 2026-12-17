@@ -18,12 +18,20 @@ static const char *c_table_temps[] = {
 	 * "/sys/devices/platform/coretemp.0/hwmon/hwmon2/temp2_input",
 	 * */
 	TEMP_FILE_CPU,
+#if !CFAN_TEMP_GPU_BFS
+	/* Legacy text IPC from nvspeed (millidegrees). */
+	CFAN_GPU_TEMP_FILE,
+#endif
 };
 
 typedef unsigned int (*fn_temp)(void);
 
 static const fn_temp c_table_fn_temps[] = {
 	c_temp_sysfs_max_get,
+#if CFAN_TEMP_GPU_BFS
+	/* Non-blocking binaryfs IPC from nvspeed (whole degrees C). */
+	c_temp_gpu_bfs_get,
+#endif
 	/* nv_temp_gpu_get_max, */
 };
 
@@ -31,5 +39,8 @@ typedef void (*fn_temp_init)(void);
 
 static const fn_temp_init c_table_fn_init[] = {
 	c_init,
+#if CFAN_TEMP_GPU_BFS
+	c_gpu_bfs_init,
+#endif
 	/* nv_init, */
 };

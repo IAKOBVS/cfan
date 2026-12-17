@@ -1,0 +1,18 @@
+/* spec_c_temp_gpu_bfs_get */
+static void
+contract_c_temp_gpu_bfs_get(void)
+{
+	fixture_reset();
+	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1,
+	      "missing counter is a non-blocking failure");
+	bfs_counter_set(CFAN_GPU_BFS_PATH, 45);
+	CHECK(c_temp_gpu_bfs_get() == 45, "reads whole degrees Celsius");
+	bfs_counter_set(CFAN_GPU_BFS_PATH, -1);
+	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1, "negative value rejected");
+	bfs_counter_set(CFAN_GPU_BFS_PATH, (int64_t)LEN(c_table_temptospeed_med));
+	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1, "out-of-range value rejected");
+	bfs_counter_set(CFAN_GPU_BFS_PATH, 119);
+	CHECK(c_temp_gpu_bfs_get() == 119, "last curve index accepted");
+	bfs_counter_set(CFAN_GPU_BFS_PATH, 0);
+	CHECK(c_temp_gpu_bfs_get() == 0, "zero degrees accepted");
+}

@@ -15,6 +15,9 @@
 #include "macros.h"
 #include "util.h"
 #include "config.h"
+#if CFAN_TEMP_GPU_BFS
+#	include "binaryfs.h"
+#endif
 #include "temp.h"
 #include "step.h"
 #include "table-temp.h"
@@ -34,6 +37,9 @@
  */
 static int c_temp_fds[LEN(c_table_temps)];
 static int c_fan_fds[LEN(c_table_fans)];
+#if CFAN_TEMP_GPU_BFS
+static bfs_reader_ty c_gpu_bfs_reader;
+#endif
 static volatile sig_atomic_t c_sig_caught;
 static const struct timespec c_sleeptime = {INTERVAL_UPDATE, 0};
 
@@ -76,6 +82,69 @@ c_temp_sysfs_max_get(void)
 	}
 	return (valid == 0) ? (unsigned int)-1 : max;
 }
+
+#if CFAN_TEMP_GPU_BFS
+/**
+ * @brief c_gpu_bfs_init: record the binaryfs GPU temperature counter path.
+ *
+ * Calls bfs_reader_open, which only copies the path into the handle; the
+ * counter is attached lazily by the first c_temp_gpu_bfs_get call. A bad path
+ * is fatal via DIE_GRACEFUL.
+ *
+ * @pre CFAN_GPU_BFS_PATH is a NUL-terminated path of at most BFS_PATH_MAX bytes.
+ *
+ * @return void No value is returned on success.
+ * @post On success, c_gpu_bfs_reader is ready for bfs_read_weak.
+ * @par Side Effects:
+ *   May print diagnostics and terminate the process on an invalid path.
+ * @par Threading and Reentrancy:
+ *   Startup-only; not thread-safe.
+ *
+ * @note Called through c_table_fn_init; never blocks.
+ * @anchor spec_c_gpu_bfs_init
+ */
+void
+c_gpu_bfs_init(void)
+{
+	int rc = bfs_reader_open(&c_gpu_bfs_reader, CFAN_GPU_BFS_PATH);
+	if (unlikely(rc)) {
+		errno = -rc;
+		DIE_GRACEFUL();
+	}
+}
+
+/**
+ * @brief c_temp_gpu_bfs_get: read the last GPU temperature from binaryfs.
+ *
+ * Uses bfs_read_weak, which never blocks: it returns the last value published
+ * by nvspeed, or false while the counter is unavailable. Values outside the
+ * active fan-curve range are rejected so c_speed_get cannot index out of
+ * bounds.
+ *
+ * @pre c_gpu_bfs_init has run.
+ *
+ * @return unsigned int Temperature in whole degrees C, or (unsigned int)-1
+ *   when unavailable or out of range.
+ * @post No state mutation beyond the reader's lazy attach/revalidate.
+ * @par Side Effects:
+ *   May open or mmap the counter on first use; sets errno on failure.
+ * @par Threading and Reentrancy:
+ *   Not thread-safe; owned by the single control loop.
+ *
+ * @note Never waits for nvspeed to appear.
+ * @anchor spec_c_temp_gpu_bfs_get
+ */
+unsigned int
+c_temp_gpu_bfs_get(void)
+{
+	int64_t value;
+	if (unlikely(!bfs_read_weak(&c_gpu_bfs_reader, &value)))
+		return (unsigned int)-1;
+	if (unlikely(value < 0) || unlikely(value >= (int64_t)LEN(c_table_temptospeed_med)))
+		return (unsigned int)-1;
+	return (unsigned int)value;
+}
+#endif /* CFAN_TEMP_GPU_BFS */
 
 /**
  * @brief c_temp_max_get: compute maximum temperature across all configured temperature sources.
@@ -449,6 +518,9 @@ c_cleanup(void)
 	for (unsigned int i = 0; i < LEN(c_temp_fds); ++i)
 		if (c_temp_fds[i] != -1)
 			close(c_temp_fds[i]);
+#if CFAN_TEMP_GPU_BFS
+	bfs_reader_close(&c_gpu_bfs_reader);
+#endif
 	c_mode_cleanup();
 }
 

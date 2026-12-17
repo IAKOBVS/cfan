@@ -25,6 +25,10 @@
 
 unsigned int
 c_temp_sysfs_max_get(void);
+unsigned int
+c_temp_gpu_bfs_get(void);
+void
+c_gpu_bfs_init(void);
 void
 c_init(void);
 void
