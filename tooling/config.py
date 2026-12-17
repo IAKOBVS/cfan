@@ -195,7 +195,7 @@ def load_config(root: Path) -> BuildConfig:
     extra_headers = tuple(_expand(values.get("REQ_CUDA", ""), values).split())
     cppflags = tuple(shlex.split(os.environ.get("CPPFLAGS", "")))
     env_ldflags = tuple(shlex.split(os.environ.get("LDFLAGS", "")))
-    cflags = BASE_CFLAGS
+    cflags: tuple[str, ...] = BASE_CFLAGS
     if profile == "dev":
         cflags = tuple(flag for flag in BASE_CFLAGS if flag not in DEV_DROPPED_CFLAGS)
     ccache = shutil.which("ccache")

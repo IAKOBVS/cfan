@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from .config import HARNESS_HEADERS, TEST_GROUPS, BuildConfig
@@ -10,7 +11,7 @@ def _flags(values: tuple[str, ...]) -> str:
     return " ".join(values)
 
 
-def _paths(values: tuple[Path, ...]) -> str:
+def _paths(values: Iterable[str | Path]) -> str:
     return " ".join(str(value) for value in values)
 
 

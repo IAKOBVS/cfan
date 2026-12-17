@@ -1,0 +1,428 @@
+#ifndef CFAN_TEST_HARNESS_H
+#define CFAN_TEST_HARNESS_H 1
+
+#include "config.h"
+#include "macros.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <glob.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#if HAS_ATTRIBUTE(unused)
+#	define TEST_UNUSED __attribute__((unused))
+#else
+#	define TEST_UNUSED
+#endif
+
+static unsigned int tests_run;
+static unsigned int tests_failed;
+static volatile sig_atomic_t *wrap_nanosleep_flag;
+
+#define TEST(name)                                                          \
+	do {                                                                \
+		++tests_run;                                                \
+		name();                                                         \
+		printf("  PASS %s\n", #name);                                   \
+	} while (0)
+
+#define CHECK(cond, msg) do { if (!(cond)) fail(msg); } while (0)
+
+static TEST_UNUSED void
+fail(const char *msg)
+{
+	fprintf(stderr, "  FAIL %s\n", msg); fprintf(stderr,"FAIL_MSG:%s\n",msg);
+	++tests_failed;
+}
+
+/* Test-local syscall interposition. Wrappers default to the real call. */
+extern int __real_access(const char *, int);
+extern int __real_glob(const char *, int, int (*)(const char *, int), glob_t *);
+extern int __real_open(const char *, int, ...);
+extern int __real_nanosleep(const struct timespec *, struct timespec *);
+extern void *__real_calloc(size_t, size_t);
+
+typedef void (*test_sighandler)(int);
+extern test_sighandler __real_signal(int, test_sighandler);
+extern ssize_t __real_read(int, void *, size_t);
+extern ssize_t __real_pread(int, void *, size_t, off_t);
+extern ssize_t __real_write(int, const void *, size_t);
+extern ssize_t __real_pwrite(int, const void *, size_t, off_t);
+
+static const char *wrap_access_fail_path;
+static int wrap_glob_mode;
+static const char *wrap_glob_result;
+static const char *wrap_open_fail_path;
+static int wrap_open_fail_left;
+static int wrap_open_log_fd = -1;
+static TEST_UNUSED int child_log_fd = -1;
+static int wrap_signal_fail_at;
+static int wrap_nanosleep_mode;
+static int wrap_calloc_fail;
+static int inject_read_eintr;
+static int inject_pread_eintr;
+static int inject_write_mode;
+static int inject_pwrite_mode;
+
+int
+__wrap_access(const char *path, int mode)
+{
+	if (wrap_access_fail_path && !strcmp(path, wrap_access_fail_path)) {
+		errno = ENOENT;
+		return -1;
+	}
+	return __real_access(path, mode);
+}
+
+int
+__wrap_glob(const char *pattern, int flags, int (*errfunc)(const char *, int), glob_t *pglob)
+{
+	(void)pattern;
+	(void)flags;
+	(void)errfunc;
+	if (wrap_glob_mode == 0)
+		return __real_glob(pattern, flags, errfunc, pglob);
+	memset(pglob, 0, sizeof(*pglob));
+	if (wrap_glob_mode == 1) {
+		const char *found = wrap_glob_result ? wrap_glob_result : "/tmp/opencode/fake-resolved";
+		pglob->gl_pathc = 1;
+		pglob->gl_pathv = malloc(2 * sizeof(char *));
+		if (pglob->gl_pathv == NULL)
+			return GLOB_NOSPACE;
+		pglob->gl_pathv[0] = strdup(found);
+		pglob->gl_pathv[1] = NULL;
+		if (pglob->gl_pathv[0] == NULL) {
+			free(pglob->gl_pathv);
+			pglob->gl_pathv = NULL;
+			return GLOB_NOSPACE;
+		}
+		return 0;
+	}
+	if (wrap_glob_mode == 2)
+		return GLOB_NOMATCH;
+	errno = ENOMEM;
+	return GLOB_NOSPACE;
+}
+
+int
+__wrap_open(const char *path, int flags, ...)
+{
+	va_list ap;
+	va_start(ap, flags);
+	mode_t mode = (flags & O_CREAT) ? va_arg(ap, mode_t) : 0;
+	va_end(ap);
+	if (wrap_open_fail_path && !strcmp(path, wrap_open_fail_path)) {
+		if (wrap_open_log_fd != -1)
+			(void)write(wrap_open_log_fd, "x", 1);
+		if (wrap_open_fail_left != 0) {
+			if (wrap_open_fail_left > 0)
+				--wrap_open_fail_left;
+			errno = ENOENT;
+			return -1;
+		}
+	}
+	return __real_open(path, flags, mode);
+}
+
+test_sighandler
+__wrap_signal(int sig, test_sighandler handler)
+{
+	if (wrap_signal_fail_at > 0 && --wrap_signal_fail_at == 0) {
+		errno = EINVAL;
+		return SIG_ERR;
+	}
+	return __real_signal(sig, handler);
+}
+
+int
+__wrap_nanosleep(const struct timespec *req, struct timespec *rem)
+{
+	if (wrap_nanosleep_mode) {
+		if (wrap_nanosleep_mode == 2 && wrap_nanosleep_flag != NULL)
+			*wrap_nanosleep_flag = 1;
+		return 0;
+	}
+	return __real_nanosleep(req, rem);
+}
+
+void *
+__wrap_calloc(size_t count, size_t size)
+{
+	if (wrap_calloc_fail) {
+		wrap_calloc_fail = 0;
+		errno = ENOMEM;
+		return NULL;
+	}
+	return __real_calloc(count, size);
+}
+
+ssize_t
+__wrap_read(int fd, void *buf, size_t len)
+{
+	if (inject_read_eintr) {
+		inject_read_eintr = 0;
+		errno = EINTR;
+		return -1;
+	}
+	return __real_read(fd, buf, len);
+}
+
+ssize_t
+__wrap_pread(int fd, void *buf, size_t len, off_t off)
+{
+	if (inject_pread_eintr) {
+		inject_pread_eintr = 0;
+		errno = EINTR;
+		return -1;
+	}
+	return __real_pread(fd, buf, len, off);
+}
+
+ssize_t
+__wrap_write(int fd, const void *buf, size_t len)
+{
+	if (inject_write_mode) {
+		int mode = inject_write_mode;
+		inject_write_mode = 0;
+		if (mode == 1) { errno = EINTR; return -1; }
+		return 0;
+	}
+	return __real_write(fd, buf, len);
+}
+
+ssize_t
+__wrap_pwrite(int fd, const void *buf, size_t len, off_t off)
+{
+	if (inject_pwrite_mode) {
+		int mode = inject_pwrite_mode;
+		inject_pwrite_mode = 0;
+		if (mode == 1) { errno = EINTR; return -1; }
+		return 0;
+	}
+	return __real_pwrite(fd, buf, len, off);
+}
+
+#ifdef CFAN_TEST_WITH_CFAN
+#define CFAN_TEST_NTEMPS LEN(c_table_temps)
+#define CFAN_TEST_NFANS LEN(c_table_fans)
+#else
+#define CFAN_TEST_NTEMPS 2
+#define CFAN_TEST_NFANS 5
+#endif
+
+static char temp_paths[CFAN_TEST_NTEMPS][256];
+static char fan_paths[CFAN_TEST_NFANS][256];
+static char fan_enable_paths[CFAN_TEST_NFANS][256];
+static char sysfs_like_path[256];
+static char sysfs_resolved_path[256];
+
+static TEST_UNUSED void
+clear_wrappers(void)
+{
+	wrap_access_fail_path = NULL;
+	wrap_glob_mode = 0;
+	wrap_glob_result = NULL;
+	wrap_open_fail_path = NULL;
+	wrap_open_fail_left = 0;
+	wrap_open_log_fd = -1;
+	wrap_signal_fail_at = 0;
+	wrap_nanosleep_mode = 0;
+	wrap_calloc_fail = 0;
+	inject_read_eintr = 0;
+	inject_pread_eintr = 0;
+	inject_write_mode = 0;
+	inject_pwrite_mode = 0;
+}
+
+static TEST_UNUSED void
+unlink_if_possible(const char *path)
+{
+	(void)unlink(path);
+}
+
+static TEST_UNUSED void
+remove_runtime(void)
+{
+	unlink_if_possible(CFAN_PATH "/" CFAN_FILE_CURVE);
+	unlink_if_possible(CFAN_PATH "/" CFAN_FILE_LOCK);
+	(void)rmdir(CFAN_PATH);
+}
+
+static TEST_UNUSED void
+ensure_runtime(void)
+{
+	(void)mkdir(CFAN_PATH, 0777);
+}
+
+static TEST_UNUSED void
+write_file(const char *path, const char *data, size_t len)
+{
+	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (fd == -1) { fail("fixture open"); return; }
+	if (write(fd, data, len) != (ssize_t)len) fail("fixture write");
+	close(fd);
+}
+
+static TEST_UNUSED void
+fixture_reset(void)
+{
+	unsigned int i;
+
+	clear_wrappers();
+	remove_runtime();
+	(void)mkdir("/tmp/opencode", 0777);
+	(void)mkdir("/tmp/opencode/cfan-fixture", 0777);
+	(void)mkdir("/tmp/opencode/cfan-fixture/sys", 0777);
+	(void)mkdir("/tmp/opencode/cfan-fixture/sys/devices", 0777);
+	(void)mkdir("/tmp/opencode/cfan-fixture/sys/devices/platform", 0777);
+	(void)mkdir("/tmp/opencode/cfan-fixture/sys/devices/platform/fake.0", 0777);
+	(void)mkdir("/tmp/opencode/cfan-fixture/sys/devices/platform/fake.0/hwmon", 0777);
+	(void)mkdir("/tmp/opencode/cfan-fixture/sys/devices/platform/fake.0/hwmon/hwmon7", 0777);
+	for (i = 0; i < CFAN_TEST_NTEMPS; ++i) {
+		snprintf(temp_paths[i], sizeof(temp_paths[i]), "/tmp/opencode/cfan-fixture/temp%u", i);
+		unlink_if_possible(temp_paths[i]);
+		write_file(temp_paths[i], "55000\n", 6);
+	}
+	for (i = 0; i < CFAN_TEST_NFANS; ++i) {
+		snprintf(fan_paths[i], sizeof(fan_paths[i]), "/tmp/opencode/cfan-fixture/pwm%u", i);
+		snprintf(fan_enable_paths[i], sizeof(fan_enable_paths[i]),
+		         "/tmp/opencode/cfan-fixture/pwm%u_enable", i);
+		unlink_if_possible(fan_paths[i]);
+		unlink_if_possible(fan_enable_paths[i]);
+		write_file(fan_paths[i], "51\n", 3);
+		write_file(fan_enable_paths[i], "2\n", 2);
+	}
+	snprintf(sysfs_like_path, sizeof(sysfs_like_path),
+	         "/tmp/opencode/cfan-fixture/sys/devices/platform/fake.0/hwmon/hwmon7/temp1_input");
+	snprintf(sysfs_resolved_path, sizeof(sysfs_resolved_path),
+	         "/tmp/opencode/cfan-fixture/sys/devices/platform/fake.0/hwmon/hwmon7/temp2_input");
+	unlink_if_possible(sysfs_like_path);
+	unlink_if_possible(sysfs_resolved_path);
+	write_file(sysfs_like_path, "55000\n", 6);
+	write_file(sysfs_resolved_path, "72000\n", 6);
+#ifdef CFAN_TEST_WITH_CFAN
+	wrap_nanosleep_flag = &c_sig_caught;
+	fake_nvml_reset();
+	free(nv_device);
+	nv_device = NULL;
+	nv_inited = 0;
+	nv_device_count = 0;
+	nv_ret = NVML_SUCCESS;
+	nv_init();
+	for (i = 0; i < CFAN_TEST_NTEMPS; ++i) {
+		c_table_temps[i] = temp_paths[i];
+		c_temp_fds[i] = -1;
+	}
+	for (i = 0; i < CFAN_TEST_NFANS; ++i) {
+		c_table_fans[i] = fan_paths[i];
+		c_table_fans_enable[i] = fan_enable_paths[i];
+		c_fan_fds[i] = -1;
+	}
+	c_sig_caught = 0;
+	c_table_fn_temps[0] = c_temp_sysfs_max_get;
+	c_table_fn_temps[1] = nv_temp_gpu_get_max;
+	temptospeed = FAN_CURVE_DEFAULT;
+#endif
+}
+
+static TEST_UNUSED int
+read_file(const char *path, char *buf, size_t cap)
+{
+	int fd = open(path, O_RDONLY);
+	if (fd == -1) return -1;
+	ssize_t n = read(fd, buf, cap - 1);
+	close(fd);
+	if (n < 0) return -1;
+	buf[n] = '\0';
+	return (int)n;
+}
+
+static TEST_UNUSED int
+run_child(void (*fn)(void))
+{
+	pid_t pid = fork();
+	if (pid == -1) { fail("fork"); return 0; }
+	if (pid == 0) {
+		fn();
+		_exit(0);
+	}
+	int status = 0;
+	(void)waitpid(pid, &status, 0);
+	return status;
+}
+
+#define EXPECT_ABORT(status, msg) CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT, msg)
+#define EXPECT_EXIT(status, code, msg) CHECK(WIFEXITED(status) && WEXITSTATUS(status) == (code), msg)
+
+static TEST_UNUSED char *
+capture_output(void (*fn)(void), size_t *out_len)
+{
+	int p[2];
+	if (pipe(p) == -1) { fail("pipe"); return NULL; }
+	int saved = dup(STDOUT_FILENO);
+	(void)fflush(stdout);
+	(void)dup2(p[1], STDOUT_FILENO);
+	close(p[1]);
+	fn();
+	(void)fflush(stdout);
+	(void)dup2(saved, STDOUT_FILENO);
+	close(saved);
+	char *buf = malloc(65536);
+	if (buf == NULL) { close(p[0]); fail("malloc"); return NULL; }
+	size_t total = 0;
+	for (;;) {
+		ssize_t n = read(p[0], buf + total, 65535 - total);
+		if (n <= 0 || total >= 65535) break;
+		total += (size_t)n;
+	}
+	buf[total] = '\0';
+	close(p[0]);
+	*out_len = total;
+	return buf;
+}
+
+static TEST_UNUSED int
+capture_child(void (*fn)(void), int which, char **out, size_t *out_len)
+{
+	int p[2];
+	if (pipe(p) == -1) { fail("pipe"); return 0; }
+	pid_t pid = fork();
+	if (pid == -1) { fail("fork"); close(p[0]); close(p[1]); return 0; }
+	if (pid == 0) {
+		close(p[0]);
+		(void)dup2(p[1], which);
+		close(p[1]);
+		fn();
+		(void)fflush(stdout);
+		(void)fflush(stderr);
+		_exit(0);
+	}
+	close(p[1]);
+	char *buf = malloc(65536);
+	if (buf == NULL) { close(p[0]); fail("malloc"); return 0; }
+	size_t total = 0;
+	for (;;) {
+		ssize_t n = read(p[0], buf + total, 65535 - total);
+		if (n <= 0 || total >= 65535) break;
+		total += (size_t)n;
+	}
+	buf[total] = '\0';
+	close(p[0]);
+	int status = 0;
+	(void)waitpid(pid, &status, 0);
+	*out = buf;
+	*out_len = total;
+	return status;
+}
+
+#endif /* CFAN_TEST_HARNESS_H */

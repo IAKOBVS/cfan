@@ -1,9 +1,11 @@
 # User files
-cfan-print
-cfan
-cfan-debug
-cfan-test
-cfan-test-legacy-nvml
+/cfan-print
+/cfan
+/cfan-debug
+/cfan-test
+/cfan-test-legacy-nvml
+/cfan-test-*
+compile_commands.json
 build.ninja
 .ninja_log
 .ninja_deps

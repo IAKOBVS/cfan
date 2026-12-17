@@ -45,10 +45,14 @@ def _write_if_changed(path: Path, data: bytes) -> None:
     path.write_bytes(data)
 
 
+def _by_name(path: Path) -> str:
+    return path.name
+
+
 def group_contracts(root: Path, group: TestGroup) -> tuple[Path, ...]:
     directory = root / group.path
     contracts: list[Path] = []
-    for child in sorted(directory.iterdir(), key=lambda path: path.name):
+    for child in sorted(directory.iterdir(), key=_by_name):
         if not child.is_dir():
             continue
         contract = child / f"{child.name}.c"

@@ -1,0 +1,33 @@
+/* spec_c_puts_len */
+static void
+contract_c_puts_len(void)
+{
+	{
+		fixture_reset();
+		const char *target = "/tmp/opencode/cfan-fixture/puts-test";
+		unlink_if_possible(target);
+		CHECK(c_puts_len(target, O_CREAT | O_EXCL, "abc", 3, 0644) == 0, "puts len create");
+		char buf[16];
+		CHECK(read_file(target, buf, sizeof(buf)) == 3 && !strcmp(buf, "abc"), "puts len content");
+		struct stat st;
+		CHECK(stat(target, &st) == 0 && (st.st_mode & 0777) == 0644, "puts len mode");
+		unlink_if_possible(target);
+	}
+	{
+		CHECK(c_puts_len("/tmp/opencode/no-such-dir/file", O_CREAT, "x", 1, 0644) == -1,
+		      "puts len missing directory");
+	}
+	{
+		CHECK(c_puts_len("/dev/full", O_TRUNC, "x", 1, 0) == -1,
+		      "puts len short write failure");
+	}
+	{
+		fixture_reset();
+		const char *target = "/tmp/opencode/cfan-fixture/puts-zero";
+		unlink_if_possible(target);
+		CHECK(c_puts_len(target, O_CREAT | O_TRUNC, "", 0, 0644) == 0, "puts len zero length");
+		struct stat st;
+		CHECK(stat(target, &st) == 0 && st.st_size == 0, "puts len empty file");
+		unlink_if_possible(target);
+	}
+}

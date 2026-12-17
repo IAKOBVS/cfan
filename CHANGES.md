@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-17 19:33
+
+### Removed the CPU-temp tmpfs output feature
+
+- **`config.def.h` / `config.h`**: Dropped `CFAN_PRINT_TEMP_CPU` and `CFAN_FILE_TEMP_CPU` (and the matching `spec_config_paths` doc lines in `config.h`).
+- **`cfan.c`**: Removed `global_fd_temp_cpu`, `global_temp_cpu_old_sz`, `global_temp_cpu_max`, `c_temp_cpu_init()`, `c_temp_write()`, the `#if CFAN_PRINT_TEMP_CPU` blocks in `c_temp_sysfs_max_get()` and `c_mainloop()`, and the `c_temp_cpu_init()` call. `c_temp_fd_get()` is unchanged and still used.
+- **`test/include/harness.h`**: Stopped unlinking the temp output file in `remove_runtime()` and stopped resetting the removed globals.
+- **`test/unit/cfan/cfan/c_temp_sysfs_max_get`, `c_mainloop`, `test/integration/cfan/cfan/integration_sysfs_curve_pwm`**: Dropped assertions on the removed CPU temp output file/globals.
+- **`test/unit/cfan/cfan/c_temp_cpu_init`, `c_temp_write`**: Kept the contract slots as guards that fail if `CFAN_FILE_TEMP_CPU` is redefined (no untracked test files were deleted).
+- **`.gitignore`**: Added `cfan-test-*` and `compile_commands.json` build artifacts.
+- **Verification**: `python3 build.py check` and `check-legacy-nvml` 47/47 contracts in 9 groups; strict mypy clean; `spec-check` 74 anchors/47 contracts; `build` clean except the pre-existing unused-function warnings (`gpu-nvidia.h`).
+
+## 2026-12-17 18:43
+
+### Fixed lint regressions from the contract-test migration (`wip: ?`)
+
+- **`tooling/ninja.py` `_paths()`**: Widened the parameter to `Iterable[str | Path]`; the phony `cfan-test`/`cfan-test-legacy-nvml` targets pass binary names (`str`) while header dependencies pass `Path`. Fixes two strict-mypy `arg-type` errors.
+- **`tooling/overlay.py` `group_contracts()`**: Replaced the `sorted(..., key=lambda)` with a typed `_by_name()` helper so strict mypy does not infer `Callable[[Any], Any]`.
+- **`tooling/commands.py` `spec_check()`**: Use `finditer()` + `group()` instead of `findall()` for the `_CONTRACT`/`_SPEC_TOKEN` patterns; typeshed types `findall()` as `list[Any]`, which strict mypy rejects.
+- **`tooling/config.py` `load_config()`**: Annotated `cflags` as `tuple[str, ...]` to fix the assignment error when the dev profile filters `BASE_CFLAGS` (pre-existing error, fixed to keep the gate green).
+- **`test/include/harness.h`**: Added `TEST_UNUSED` (via `HAS_ATTRIBUTE(unused)`) to helpers that are only used by some contract groups, and changed `wrap_nanosleep_flag` to `volatile sig_atomic_t *` to match `c_sig_caught` and drop the `-Wdiscarded-qualifiers` warning.
+- **`test/include/fixture_cfan.h`**: Marked `setup_cleanup_state()` `TEST_UNUSED`.
+- **`test/unit/cfan/cfan/main/main.c`**: Cast the string literals in the child `argv[]` arrays to `char *` (`-Wwrite-strings`).
+- **`test/unit/path/path/path_sysfs_resolve/path_sysfs_resolve.c`**: Pass heap-owned copies of the fixture paths and free the result on every branch; `-fanalyzer` cannot see through the `--wrap` interposition and reported false `malloc-leak`/`free-of-non-heap` warnings.
+- **Verification**: `python3 build.py check` and `check-legacy-nvml` 47/47 contracts in 9 groups; `python3 build.py all` clean except the pre-existing unused-function warnings (`cfan.c`, `gpu-nvidia.h`, `fake_nvml.h`); strict mypy clean; `spec-check` 77 anchors/47 contracts.
+
 ## 2026-11-27 23:13
 
 ### Test rigor phase: contracts, direct tests, and integration coverage

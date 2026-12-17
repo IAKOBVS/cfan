@@ -1,0 +1,12 @@
+/* spec_USE_NVML_DEVICEGETTEMPERATUREV */
+static void
+contract_USE_NVML_DEVICEGETTEMPERATUREV(void)
+{
+	{
+	#if USE_NVML_DEVICEGETTEMPERATUREV
+		CHECK(USE_NVML_DEVICEGETTEMPERATUREV == 1, "versioned API flag enabled");
+	#else
+		CHECK(USE_NVML_DEVICEGETTEMPERATUREV == 0, "legacy API flag enabled");
+	#endif
+	}
+}

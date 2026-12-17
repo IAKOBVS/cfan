@@ -42,31 +42,17 @@ static const struct timespec c_sleeptime = {INTERVAL_UPDATE, 0};
 const unsigned char *temptospeed = FAN_CURVE_DEFAULT;
 
 /**
- * @brief global_fd_temp_cpu: descriptor for the optional CPU temp output file.
- * @brief global_temp_cpu_old_sz: last formatted length, used to detect truncation.
- * @brief global_temp_cpu_max: latest CPU sensor reading for that output file.
- * @note Compiled only when CFAN_PRINT_TEMP_CPU is enabled.
- * @anchor spec_cfan_temp_cpu_globals
- */
-#if CFAN_PRINT_TEMP_CPU
-static int global_fd_temp_cpu = -1;
-static unsigned int global_temp_cpu_old_sz = 0;
-static unsigned int global_temp_cpu_max = 0;
-#endif
-
-/**
  * @brief c_temp_sysfs_max_get: read all configured sysfs temperature sensors and return the maximum.
  *
  * Iterates c_temp_fds/c_table_temps, reads each temperature via c_temp_fd_get,
- * tracks the maximum valid reading, and updates global_temp_cpu_max for the
- * configured CPU sensor index when CFAN_PRINT_TEMP_CPU is enabled.
+ * and tracks the maximum valid reading.
  *
  * @pre c_temp_fds has been initialized by c_init; c_table_temps entries correspond to c_temp_fds.
  *
  * @return unsigned int Maximum valid temperature in degrees C, or (unsigned int)-1 if no sensor could be read.
  * @post On success, returns max of valid readings; failed sensors are skipped with debug logging.
  * @par Side Effects:
- *   Reads from sysfs file descriptors; may write debug output to stderr; may update global_temp_cpu_max.
+ *   Reads from sysfs file descriptors; may write debug output to stderr.
  * @par Threading and Reentrancy:
  *   Not thread-safe; reads/writes process-global state and shared fds.
  *
@@ -84,10 +70,6 @@ c_temp_sysfs_max_get(void)
 			DBG(fprintf(stderr, "%s:%d:%s: failed to get temperature from %s.\n", __FILE__, __LINE__, ASSERT_FUNC, c_table_temps[i]));
 			continue;
 		}
-#if CFAN_PRINT_TEMP_CPU
-		if (i == CFAN_TEMP_CPU_IDX)
-			global_temp_cpu_max = curr;
-#endif
 		max = MAX(max, curr);
 		++valid;
 		DBG(fprintf(stderr, "%s:%d:%s: getting temperature: %d from %s.\n", __FILE__, __LINE__, ASSERT_FUNC, curr, c_table_temps[i]));
@@ -681,91 +663,17 @@ c_speed_get(unsigned int temp)
 }
 
 /**
- * @brief c_temp_write: write CPU temperature to runtime file in millidegrees.
- *
- * Formats temp, appends "000\n", truncates file on size change, and pwrite()s at offset 0.
- *
- * @pre fd is writable; old_temp_len is non-NULL.
- * @param int fd Temperature file descriptor.
- * @param unsigned int temp Temperature in degrees C.
- * @param unsigned int *old_temp_len Previous written length, updated on success.
- *
- * @return int 0 on success; errors terminate via DIE_GRACEFUL and return -1.
- * @post On success, file contains "<temp>000\n".
- * @par Side Effects:
- *   ftruncate/pwrite filesystem operations; may terminate process.
- * @par Threading and Reentrancy:
- *   Not thread-safe for same fd/length state.
- *
- * @note Mirrors hwmon-style millidegree formatting.
- * @anchor spec_c_temp_write
- */
-static int
-c_temp_write(int fd, unsigned int temp, unsigned int *old_temp_len)
-{
-	char buf[8];
-	unsigned int size = c_utoa_le3_p(temp, buf) - buf;
-	/* Print milidegrees, like sysfs. */
-	memcpy(buf + size, "000\n", 4);
-	size += 4;
-	if (unlikely(size != *old_temp_len)) {
-		*old_temp_len = size;
-		if (unlikely(ftruncate(fd, size) < 0)) {
-			DIE_GRACEFUL();
-			return -1;
-		}
-	}
-	if (unlikely(c_pwrite_full(fd, buf, size, 0) != (ssize_t)size)) {
-		DIE_GRACEFUL();
-		return -1;
-	}
-	return 0;
-}
-
-/**
- * @brief c_temp_cpu_init: create and permission the CPU temperature output file.
- *
- * Opens/creates CFAN_PATH/CFAN_FILE_TEMP_CPU for writing and chmods it to 0644.
- *
- * @pre CFAN_PATH exists and is writable.
- *
- * @return int Open file descriptor on success; fatal errors terminate via DIE_GRACEFUL.
- * @post On success, CPU temp file exists with expected permissions.
- * @par Side Effects:
- *   File creation/open/chmod; stderr on chmod failure; may terminate.
- * @par Threading and Reentrancy:
- *   Startup-only; not synchronized.
- *
- * @note Used only when CFAN_PRINT_TEMP_CPU is enabled.
- * @anchor spec_c_temp_cpu_init
- */
-static int
-c_temp_cpu_init(void)
-{
-	int fd = open(CFAN_PATH "/" CFAN_FILE_TEMP_CPU, O_CREAT | O_WRONLY, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-	if (unlikely(fd < 0)) {
-		DIE_GRACEFUL();
-		return -1;
-	}
-	if (unlikely(chmod(CFAN_PATH "/" CFAN_FILE_TEMP_CPU, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) == -1)) {
-		fprintf(stderr, "nvspeed: can't chmod %s.\n", CFAN_PATH "/" CFAN_FILE_TEMP_CPU);
-		DIE_GRACEFUL();
-	}
-	return fd;
-}
-
-/**
  * @brief c_mainloop: run cfan temperature sampling and fan control loop.
  *
- * Initializes optional CPU temp output, validates ramp config, then repeatedly
- * reads max temp, computes and ramps speed, updates fans when needed, and sleeps.
+ * Validates ramp config, then repeatedly reads max temp, computes and ramps
+ * speed, updates fans when needed, and sleeps.
  *
  * @pre c_init completed; active fan curve and fd tables valid.
  *
  * @return void No value is returned.
  * @post Returns when c_sig_caught becomes set.
  * @par Side Effects:
- *   Reads sysfs temps, writes fan speeds, optional temp file writes, sleeps, debug logging, may terminate.
+ *   Reads sysfs temps, writes fan speeds, sleeps, debug logging, may terminate.
  * @par Threading and Reentrancy:
  *   Not thread-safe; owns main control-loop global state.
  *
@@ -775,11 +683,6 @@ c_temp_cpu_init(void)
 static void
 c_mainloop(void)
 {
-#if CFAN_PRINT_TEMP_CPU
-	global_fd_temp_cpu = c_temp_cpu_init();
-	unsigned int last_max_cpu = 0;
-	unsigned int max_cpu = 0;
-#endif
 	/* Avoid underflow. */
 	if (unlikely(STEPDOWN_MAX > temptospeed[0])) {
 		fprintf(stderr, "%s:%d:%s: STEPDOWN_MAX (%d) must not be greater than the minimum fan curr_speed (%d).\n", __FILE__, __LINE__, ASSERT_FUNC, STEPDOWN_MAX, temptospeed[0]);
@@ -793,14 +696,6 @@ c_mainloop(void)
 		temp = c_temp_max_get();
 		if (unlikely(temp == (unsigned int)-1))
 			DIE_GRACEFUL();
-#if CFAN_PRINT_TEMP_CPU
-		max_cpu = global_temp_cpu_max;
-		/* Write to tmpfs, if temp has changed */
-		if (max_cpu != last_max_cpu) {
-			c_temp_write(global_fd_temp_cpu, max_cpu, &global_temp_cpu_old_sz);
-			last_max_cpu = max_cpu;
-		}
-#endif
 		curr_speed = c_speed_get(temp);
 		/* Avoid updating when not necessary. */
 		if (curr_speed == last_speed)

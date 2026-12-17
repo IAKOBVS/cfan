@@ -278,14 +278,14 @@ def spec_check(root: Path) -> None:
     markers: dict[str, Path] = {}
     for path in contracts:
         text = path.read_text(encoding="utf-8")
-        names = _CONTRACT.findall(text)
+        names = [match.group(1) for match in _CONTRACT.finditer(text)]
         expected = f"contract_{path.stem}"
         if names != [expected]:
             raise BuildError(
                 f"expected exactly one {expected} in {path.relative_to(root)}, got {names}"
             )
         registered.extend(names)
-        for token in _SPEC_TOKEN.findall(text):
+        for token in (match.group(0) for match in _SPEC_TOKEN.finditer(text)):
             if token.startswith("spec_") and token not in markers:
                 markers[token] = path
 
