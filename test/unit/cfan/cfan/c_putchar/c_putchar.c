@@ -12,4 +12,7 @@ contract_c_putchar(void)
 	{
 		CHECK(c_putchar("/tmp/opencode/no-such-dir/file", 0, '2') == -1, "putchar bad path");
 	}
+	{
+		CHECK(c_putchar("/dev/full", 0, '1') == -1, "putchar write failure");
+	}
 }

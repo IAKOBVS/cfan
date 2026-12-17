@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -28,12 +29,17 @@
 static unsigned int tests_run;
 static unsigned int tests_failed;
 static volatile sig_atomic_t *wrap_nanosleep_flag;
+static void (*wrap_nanosleep_hook)(void);
 
 #define TEST(name)                                                          \
 	do {                                                                \
+		const unsigned int failed_before = tests_failed;             \
 		++tests_run;                                                \
 		name();                                                         \
-		printf("  PASS %s\n", #name);                                   \
+		if (tests_failed == failed_before)                            \
+			printf("  PASS %s\n", #name);                          \
+		else                                                            \
+			tests_failed = failed_before + 1;                      \
 	} while (0)
 
 #define CHECK(cond, msg) do { if (!(cond)) fail(msg); } while (0)
@@ -148,6 +154,8 @@ int
 __wrap_nanosleep(const struct timespec *req, struct timespec *rem)
 {
 	if (wrap_nanosleep_mode) {
+		if (wrap_nanosleep_hook != NULL)
+			wrap_nanosleep_hook();
 		if (wrap_nanosleep_mode == 2 && wrap_nanosleep_flag != NULL)
 			*wrap_nanosleep_flag = 1;
 		return 0;
@@ -195,6 +203,7 @@ __wrap_write(int fd, const void *buf, size_t len)
 		int mode = inject_write_mode;
 		inject_write_mode = 0;
 		if (mode == 1) { errno = EINTR; return -1; }
+		if (mode == 3) return __real_write(fd, buf, len > 1 ? len / 2 : len);
 		return 0;
 	}
 	return __real_write(fd, buf, len);
@@ -207,6 +216,7 @@ __wrap_pwrite(int fd, const void *buf, size_t len, off_t off)
 		int mode = inject_pwrite_mode;
 		inject_pwrite_mode = 0;
 		if (mode == 1) { errno = EINTR; return -1; }
+		if (mode == 3) return __real_pwrite(fd, buf, len > 1 ? len / 2 : len, off);
 		return 0;
 	}
 	return __real_pwrite(fd, buf, len, off);
@@ -225,6 +235,7 @@ static char fan_paths[CFAN_TEST_NFANS][256];
 static char fan_enable_paths[CFAN_TEST_NFANS][256];
 static char sysfs_like_path[256];
 static char sysfs_resolved_path[256];
+static int fixture_lock_fd = -1;
 
 static TEST_UNUSED void
 clear_wrappers(void)
@@ -237,6 +248,7 @@ clear_wrappers(void)
 	wrap_open_log_fd = -1;
 	wrap_signal_fail_at = 0;
 	wrap_nanosleep_mode = 0;
+	wrap_nanosleep_hook = NULL;
 	wrap_calloc_fail = 0;
 	inject_read_eintr = 0;
 	inject_pread_eintr = 0;
@@ -274,6 +286,20 @@ write_file(const char *path, const char *data, size_t len)
 }
 
 static TEST_UNUSED void
+fixture_lock(void)
+{
+	if (fixture_lock_fd != -1)
+		return;
+	fixture_lock_fd = open("/tmp/opencode/cfan-test.lock", O_CREAT | O_RDWR, 0666);
+	if (fixture_lock_fd == -1) { fail("fixture lock open"); return; }
+	if (flock(fixture_lock_fd, LOCK_EX) == -1) {
+		fail("fixture lock");
+		close(fixture_lock_fd);
+		fixture_lock_fd = -1;
+	}
+}
+
+static TEST_UNUSED void
 fixture_reset(void)
 {
 	unsigned int i;
@@ -281,6 +307,7 @@ fixture_reset(void)
 	clear_wrappers();
 	remove_runtime();
 	(void)mkdir("/tmp/opencode", 0777);
+	fixture_lock();
 	(void)mkdir("/tmp/opencode/cfan-fixture", 0777);
 	(void)mkdir("/tmp/opencode/cfan-fixture/sys", 0777);
 	(void)mkdir("/tmp/opencode/cfan-fixture/sys/devices", 0777);
@@ -310,6 +337,10 @@ fixture_reset(void)
 	unlink_if_possible(sysfs_resolved_path);
 	write_file(sysfs_like_path, "55000\n", 6);
 	write_file(sysfs_resolved_path, "72000\n", 6);
+#if CFAN_TEMP_GPU_BFS
+	unlink_if_possible(CFAN_GPU_BFS_PATH);
+#endif
+	unlink_if_possible(CFAN_GPU_TEMP_FILE);
 #ifdef CFAN_TEST_WITH_CFAN
 	wrap_nanosleep_flag = &c_sig_caught;
 	fake_nvml_reset();
@@ -330,10 +361,31 @@ fixture_reset(void)
 	}
 	c_sig_caught = 0;
 	c_table_fn_temps[0] = c_temp_sysfs_max_get;
+#if CFAN_TEMP_GPU_BFS
+	c_table_fn_temps[1] = c_temp_gpu_bfs_get;
+	bfs_reader_close(&c_gpu_bfs_reader);
+	c_gpu_bfs_init();
+#else
 	c_table_fn_temps[1] = nv_temp_gpu_get_max;
+#endif
 	temptospeed = FAN_CURVE_DEFAULT;
 #endif
 }
+
+#if defined(CFAN_TEST_WITH_CFAN) && CFAN_TEMP_GPU_BFS
+static TEST_UNUSED void
+bfs_counter_set(const char *path, int64_t value)
+{
+	bfs_writer_ty writer;
+	if (bfs_writer_open(&writer, path) != 0) {
+		fail("bfs writer open");
+		return;
+	}
+	if (bfs_write(&writer, value) != 0)
+		fail("bfs writer write");
+	bfs_writer_close(&writer);
+}
+#endif
 
 static TEST_UNUSED int
 read_file(const char *path, char *buf, size_t cap)

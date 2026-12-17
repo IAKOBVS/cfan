@@ -44,6 +44,7 @@ _SPEC_CHECK_EXEMPT = frozenset({
     "spec_cfan_print_macros",
     "spec_cfan_temp_cpu_globals",
     "spec_config_controls",
+    "spec_config_gpu_temp",
     "spec_config_paths",
     "spec_fn_temp",
     "spec_fn_temp_init",

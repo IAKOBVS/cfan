@@ -30,4 +30,9 @@ contract_c_gets_len(void)
 		CHECK(len == 3 && buf[0] == '1' && buf[1] == '2' && buf[2] == '3',
 		      "gets len respects capacity");
 	}
+	{
+		char buf[8];
+		unsigned int len = sizeof(buf);
+		CHECK(c_gets_len("/tmp/opencode", buf, &len) == -1, "gets len read error");
+	}
 }

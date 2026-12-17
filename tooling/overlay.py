@@ -27,6 +27,8 @@ def _rewrite(name: str, text: str, legacy: bool) -> str:
                 )
         elif name == "config.h":
             line = re.sub(r'define CFAN_PATH .*', 'define CFAN_PATH "/tmp/opencode/cfan-test-runtime"', line)
+            line = re.sub(r'define CFAN_GPU_BFS_PATH .*', 'define CFAN_GPU_BFS_PATH "/tmp/opencode/cfan-fixture/temp.bfs"', line)
+            line = re.sub(r'define CFAN_GPU_TEMP_FILE .*', 'define CFAN_GPU_TEMP_FILE "/tmp/opencode/cfan-fixture/temp.text"', line)
             line = re.sub(r"define CFAN_PRINT_TEMP_CPU .*", "define CFAN_PRINT_TEMP_CPU 1", line)
         elif name == "table-temp.h":
             line = line.replace("/* nv_temp_gpu_get_max, */", "nv_temp_gpu_get_max,")

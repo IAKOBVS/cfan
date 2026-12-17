@@ -38,6 +38,16 @@ contract_curve_interpolate(void)
 		CHECK(table[6] == 22, "duplicate temperature uses next distinct point");
 	}
 	{
+		unsigned char table[16] = {0};
+		int first[] = {0, 0};
+		int second[] = {10, 100};
+		int *points[] = {first, second, NULL};
+		curve_interpolate(table, (int)LEN(table), points);
+		CHECK(table[0] == 0 && table[5] == 50 && table[9] == 90,
+		      "linear interpolation between adjacent points");
+		CHECK(table[10] == 100 && table[15] == 100, "upper endpoint and clamp");
+	}
+	{
 		unsigned char low_table[16] = {0};
 		int low_first[] = {0, -100};
 		int low_second[] = {10, 100};

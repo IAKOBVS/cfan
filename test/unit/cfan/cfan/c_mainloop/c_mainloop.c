@@ -8,6 +8,17 @@ child_mainloop_bad_ramp(void)
 	c_mainloop();
 }
 
+static void
+child_mainloop_temp_fail(void)
+{
+	fixture_reset();
+	c_table_fn_temps[0] = c_temp_sysfs_max_get;
+	if (LEN(c_table_fn_temps) > 1)
+		c_table_fn_temps[1] = c_temp_sysfs_max_get;
+	wrap_nanosleep_mode = 2;
+	c_mainloop();
+}
+
 /* spec_c_mainloop */
 static void
 contract_c_mainloop(void)
@@ -46,5 +57,8 @@ contract_c_mainloop(void)
 	}
 	{
 		EXPECT_ABORT(run_child(child_mainloop_bad_ramp), "invalid ramp config terminates");
+	}
+	{
+		EXPECT_ABORT(run_child(child_mainloop_temp_fail), "all temperature failure terminates");
 	}
 }

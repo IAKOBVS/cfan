@@ -30,6 +30,15 @@ child_cfan_high(void)
 	(void)cfan_main(2, argv);
 }
 
+static void
+child_cfan_default(void)
+{
+	fixture_reset();
+	c_sig_caught = 1;
+	char *argv[] = {(char *)"cfan", NULL};
+	(void)cfan_main(1, argv);
+}
+
 /* spec_main_cfan */
 static void
 contract_main(void)
@@ -69,5 +78,16 @@ contract_main(void)
 		EXPECT_EXIT(status, 0, "cfan --high exits success");
 		CHECK(out != NULL && strstr(out, "high fan speed") != NULL, "high option message");
 		free(out);
+	}
+	if (FAN_CURVE_DEFAULT == c_table_temptospeed_med
+	    || FAN_CURVE_DEFAULT == c_table_temptospeed_high) {
+		char *out = NULL;
+		size_t len = 0;
+		int status = capture_child(child_cfan_default, STDOUT_FILENO, &out, &len);
+		EXPECT_EXIT(status, 0, "cfan with no options exits success");
+		CHECK(out != NULL && len == 0, "cfan default prints nothing");
+		free(out);
+		CHECK(access(CFAN_PATH "/" CFAN_FILE_LOCK, F_OK) == -1, "cfan default removes lock");
+		CHECK(access(CFAN_PATH "/" CFAN_FILE_CURVE, F_OK) == -1, "cfan default removes curve");
 	}
 }

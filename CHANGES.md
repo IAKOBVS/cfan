@@ -1,5 +1,56 @@
 # Changelog
 
+## 2026-12-17 22:38
+
+### GPU temperature source now uses binaryfs by default
+
+nvspeed publishes the max GPU temperature (whole degrees Celsius) as an
+`int64_t` counter through `../binaryfs/binaryfs.h`; cfan reads it with
+`bfs_read_weak()`, which never blocks. The legacy millidegree text file source
+is kept behind `CFAN_TEMP_GPU_BFS 0`.
+
+- **`config.def.h` / `config.h`**: Added `CFAN_TEMP_GPU_BFS` (default `1`),
+  `CFAN_GPU_BFS_PATH "/tmp/nvspeed/temp.bfs"`, and
+  `CFAN_GPU_TEMP_FILE "/tmp/nvspeed/temp"`.
+- **`cfan.c` / `cfan.h`**: Added `c_gpu_bfs_init()` (path setup) and
+  `c_temp_gpu_bfs_get()` (weak read, rejecting negative and out-of-curve
+  values); `c_cleanup()` unmaps the reader. No retry or sleep is involved:
+  an absent nvspeed just yields `(unsigned int)-1` for that source.
+- **`table-temp.def.h` / `table-temp.h`**: The text path is only in
+  `c_table_temps[]` when binaryfs is disabled; the binaryfs callbacks are
+  wired through `c_table_fn_temps[]` / `c_table_fn_init[]` when enabled.
+- **`tooling/config.py`, `config.def.mk`**: `-I../binaryfs` is part of
+  `CPPFLAGS` (and now merged from `config.mk`); `binaryfs.h` is copied into the
+  test overlay. **`tooling/overlay.py`**: rewrites the counter paths for tests.
+- **Tests**: `harness.h` resets/reinitializes the bfs reader and gained a
+  counter helper; new contracts cover `c_gpu_bfs_init` and
+  `c_temp_gpu_bfs_get` (missing counter, valid value, negative, out-of-range,
+  last index); `c_temp_max_get` now overrides every source regardless of table
+  length.
+
+Verified: `python3 build.py check` and `check-legacy-nvml` 49/49 contracts in
+9 groups; `spec-check` 77 anchors/49 contracts.
+
+## 2026-12-17 22:35
+
+### Fixed three reported cfan.c defects
+
+- **`cfan.c` `c_cleanup()`**: Cleanup is now best-effort and cannot recurse. Extracted `c_speeds_write()` (same formatting/writes as `c_speeds_set()` but returns -1 instead of calling `DIE_GRACEFUL`), used it for the default-speed write, and ignored enable-write failures. Previously a persistent fan/enable write failure ran `DIE_GRACEFUL → c_exit → c_cleanup` until stack overflow (SIGSEGV). Auto mode is still restored when possible and lock/curve files are always removed.
+- **`cfan.c` `c_speed_get()`**: Clamps temperatures at or above `LEN(c_table_temptospeed_med)` to the last curve entry, preventing an out-of-bounds read on malformed sysfs values (e.g. 999000 millidegrees → 999). Behavior for 0-119 is unchanged.
+- **`cfan.c` `c_init()`**: Clears `c_temp_fds`/`c_fan_fds` with `memset(..., -1, sizeof(...))` instead of passing `LEN(...)` as a byte count.
+- **Regression tests**: `c_cleanup` now covers persistent speed-write and enable-write failures in forked children (no recursion, auto mode restored when possible, lock/curve files removed); `c_speed_get` covers the first out-of-range value and 999 using a padded curve; `c_init` captures sentinel state during open retries through a new `wrap_nanosleep_hook` harness hook and asserts both fd arrays were fully initialized to -1.
+- **Verification**: `python3 build.py check` and `check-legacy-nvml` 49/49 contracts in 9 groups; `spec-check` 77 anchors/49 contracts.
+
+## 2026-12-17 21:09
+
+### Test-suite hardening (tests only; no production code changed)
+
+- **`test/include/harness.h`**: Added `fixture_lock()` (flock on `/tmp/opencode/cfan-test.lock`) so concurrent suite invocations cannot race on shared `/tmp/opencode` fixtures/runtime; forked children inherit the lock. Added short-write injection (`inject_{write,pwrite}_mode == 3`). Fixed `TEST()` reporting: it no longer prints `PASS` for a contract whose checks failed, and per-contract failures are collapsed so the summary cannot underflow (previously `Result: 4294967292/2 passed`).
+- **Host-dependent assumptions removed**: `c_temp_sysfs_max_get`, `c_fanspeed_max_get`, `c_fans_enable`, and `c_cleanup` no longer index `c_temp_fds[1]`, `fan_paths[1..3]`, or `c_table_fans_enable[2]` unconditionally; they guard with `LEN(...)` and were verified against a 1-sensor/1-fan configuration.
+- **New/strengthened coverage**: `c_write_full`/`c_pwrite_full` short-write retries; `c_read_line` truncation and unreadable fd; `c_read_line_at` empty file and unreadable fd; `c_temp_fd_get` EINTR retry and unreadable fd; `c_gets_len` read error; `c_putchar` write failure (`/dev/full`); `c_puts_len` `O_EXCL` on existing file; `c_init` fan-open failure; `c_cleanup` temp-fd close; `c_mode_setup` default curve and lock/curve file modes; `c_inits` exact callback count; `c_mainloop` all-temperature failure; `c_temp_max_get` zero-temperature boundary; `c_sig_handler` real signal delivery; `cfan` no-option default path; `curve_interpolate` exact linear midpoint; `find_curve` empty-file fallback; `print_table` mid-scale marker; `USE_NVML_DEVICEGETTEMPERATUREV` now asserts which API `nv_nvmlDeviceGetTemperature` actually calls instead of comparing the macro to itself; integration checks now loop over all fans.
+- **Findings (reported, not fixed)**: (1) a persistent fan/enable write failure inside `c_cleanup()` recurses `c_cleanup → DIE_GRACEFUL → c_exit → c_cleanup` until stack overflow (observed SIGSEGV, not SIGABRT); (2) `c_speed_get()` indexes the active curve unchecked, so a malformed sysfs value > curve length (e.g. `999000` millidegrees parses as 999) is an out-of-bounds read in `c_mainloop`; (3) `c_init()` clears fd arrays with `memset(c_temp_fds, -1, LEN(c_temp_fds))` (byte count, not `sizeof`), which is incorrect although the following open loop currently overwrites every entry.
+- **Verification**: `python3 build.py check` and `check-legacy-nvml` 47/47 contracts in 9 groups; `spec-check` 74 anchors/47 contracts.
+
 ## 2026-12-17 19:33
 
 ### Removed the CPU-temp tmpfs output feature

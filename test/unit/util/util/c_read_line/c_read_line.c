@@ -74,6 +74,21 @@ contract_c_read_line(void)
 	{
 		int fd = open(temp_paths[0], O_RDONLY);
 		if (fd == -1) { fail("open"); return; }
+		char buf[4];
+		CHECK(c_read_line(fd, buf, sizeof(buf)) == 3 && !strcmp(buf, "550"),
+		      "line truncated to cap-1");
+		close(fd);
+	}
+	{
+		int fd = open(temp_paths[0], O_WRONLY);
+		if (fd == -1) { fail("open"); return; }
+		char buf[8];
+		CHECK(c_read_line(fd, buf, sizeof(buf)) == -1, "unreadable fd -> -1");
+		close(fd);
+	}
+	{
+		int fd = open(temp_paths[0], O_RDONLY);
+		if (fd == -1) { fail("open"); return; }
 		char buf[16];
 		inject_read_eintr = 1;
 		ssize_t n = c_read_line(fd, buf, sizeof(buf));

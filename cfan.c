@@ -290,6 +290,24 @@ enum {
 	PWM_ENABLE_AUTO = '2',
 };
 
+/* Best-effort variant of c_speeds_set: returns -1 instead of terminating. */
+static ATTR_INLINE int
+c_speeds_write(unsigned int speed)
+{
+	/* speed: 0-255 */
+	char speeds[4];
+	/* Convert speed to a string to pass to sysfs. */
+	unsigned int speeds_len = c_utoa_le3_p(speed, speeds) - speeds;
+	speeds[speeds_len] = '\n';
+	++speeds_len;
+	for (unsigned int i = 0; i < LEN(c_table_fans); ++i) {
+		DBG(fprintf(stderr, "%s:%d:%s: setting speed: %s to fan %s.\n", __FILE__, __LINE__, ASSERT_FUNC, speeds, c_table_fans[i]));
+		if (unlikely(c_pwrite_full(c_fan_fds[i], speeds, speeds_len, 0) != (ssize_t)speeds_len))
+			return -1;
+	}
+	return 0;
+}
+
 /**
  * @brief c_speeds_set: write a PWM speed to all configured fan file descriptors.
  *
@@ -311,21 +329,16 @@ enum {
 static ATTR_INLINE int
 c_speeds_set(unsigned int speed)
 {
+#ifdef DEBUG
 	/* speed: 0-255 */
 	char speeds[4];
-	/* Convert speed to a string to pass to sysfs. */
 	unsigned int speeds_len = c_utoa_le3_p(speed, speeds) - speeds;
-	speeds[speeds_len] = '\n';
-	++speeds_len;
-#ifdef DEBUG
+	speeds[speeds_len] = '\0';
 	if (unlikely((int)speed != atoi(speeds)))
 		DIE_GRACEFUL(return -1);
 #endif
-	for (unsigned int i = 0; i < LEN(c_table_fans); ++i) {
-		DBG(fprintf(stderr, "%s:%d:%s: setting speed: %s to fan %s.\n", __FILE__, __LINE__, ASSERT_FUNC, speeds, c_table_fans[i]));
-		if (unlikely(c_pwrite_full(c_fan_fds[i], speeds, speeds_len, 0) != (ssize_t)speeds_len))
-			DIE_GRACEFUL(return -1);
-	}
+	if (unlikely(c_speeds_write(speed) == -1))
+		DIE_GRACEFUL(return -1);
 	return 0;
 }
 
@@ -407,13 +420,15 @@ c_mode_cleanup()
  * @pre Global fd arrays and table paths are initialized or sentinel-filled.
  *
  * @return void No value is returned.
- * @post Fans restored toward safe/auto state; fds closed; runtime files cleaned best-effort.
+ * @post Fans restored toward safe/auto state when possible; fds closed; runtime files always removed.
  * @par Side Effects:
- *   Writes sysfs controls, closes fds, filesystem cleanup, debug/error termination paths.
+ *   Writes sysfs controls, closes fds, filesystem cleanup.
  * @par Threading and Reentrancy:
  *   Not thread-safe; mutates global fd arrays and process state.
  *
  * @note Safe default speed is applied before switching to AUTO to avoid fan spikes.
+ * @note Best-effort: write failures are ignored so cleanup never re-enters through
+ *   DIE_GRACEFUL/c_exit (which would recurse until stack overflow).
  * @anchor spec_c_cleanup
  */
 static void
@@ -424,13 +439,10 @@ c_cleanup(void)
 	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i)
 		if (c_fan_fds[i] == -1) { fans_ok = 0; break; }
 	if (fans_ok)
-		if (unlikely(c_speeds_set(FANSPEED_DEFAULT) == -1))
-			DIE_GRACEFUL();
-	for (unsigned int i = 0; i < LEN(c_table_fans_enable); ++i) {
-		/* Restore mode to auto. */
-		if (unlikely(c_putchar(c_table_fans_enable[i], 0, PWM_ENABLE_AUTO) == -1))
-			DIE_GRACEFUL();
-	}
+		(void)c_speeds_write(FANSPEED_DEFAULT);
+	for (unsigned int i = 0; i < LEN(c_table_fans_enable); ++i)
+		/* Restore mode to auto, best effort. */
+		(void)c_putchar(c_table_fans_enable[i], 0, PWM_ENABLE_AUTO);
 	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i)
 		if (c_fan_fds[i] != -1)
 			close(c_fan_fds[i]);
@@ -615,8 +627,8 @@ void
 c_init(void)
 {
 	c_paths_sysfs_resolve();
-	memset(c_temp_fds, -1, LEN(c_temp_fds));
-	memset(c_fan_fds, -1, LEN(c_fan_fds));
+	memset(c_temp_fds, -1, sizeof(c_temp_fds));
+	memset(c_fan_fds, -1, sizeof(c_fan_fds));
 	for (unsigned int i = 0; i < LEN(c_table_temps); ++i) {
 		unsigned int retry = 10;
 		for (;;) {
@@ -638,9 +650,10 @@ c_init(void)
 /**
  * @brief c_speed_get: select target fan speed from the active curve for a temperature.
  *
- * Returns temptospeed[temp] as the next desired fan speed.
+ * Returns temptospeed[temp] as the next desired fan speed, clamping temp to
+ * the last curve entry so malformed sensor values cannot index out of bounds.
  *
- * @pre temp indexes within temptospeed table bounds.
+ * @pre temptospeed has LEN(c_table_temptospeed_med) entries.
  * @param unsigned int temp Current temperature in degrees C.
  *
  * @return unsigned int Target fan speed from active curve.
@@ -656,6 +669,9 @@ c_init(void)
 static ATTR_INLINE unsigned int
 c_speed_get(unsigned int temp)
 {
+	/* Clamp malformed sensor values to the last configured curve entry. */
+	if (unlikely(temp >= LEN(c_table_temptospeed_med)))
+		temp = LEN(c_table_temptospeed_med) - 1;
 	const unsigned int next_speed = temptospeed[temp];
 	DBG(fprintf(stderr, "%s:%d:%s: geting curr_speed: %d.\n", __FILE__, __LINE__, ASSERT_FUNC, next_speed));
 	/* Avoid updating if curr_speed has not changed. */

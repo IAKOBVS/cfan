@@ -50,6 +50,18 @@ contract_c_pwrite_full(void)
 	{
 		int fd = open(fan_paths[0], O_RDWR | O_TRUNC);
 		if (fd == -1) { fail("open"); return; }
+		inject_pwrite_mode = 3;
+		ssize_t n = c_pwrite_full(fd, "99\n", 3, 0);
+		inject_pwrite_mode = 0;
+		CHECK(n == 3, "pwrite full short write retry return");
+		char buf[16];
+		CHECK(read_file(fan_paths[0], buf, sizeof(buf)) == 3 && !strcmp(buf, "99\n"),
+		      "pwrite full short write retry content");
+		close(fd);
+	}
+	{
+		int fd = open(fan_paths[0], O_RDWR | O_TRUNC);
+		if (fd == -1) { fail("open"); return; }
 		inject_pwrite_mode = 2;
 		ssize_t n = c_pwrite_full(fd, "99\n", 3, 0);
 		inject_pwrite_mode = 0;

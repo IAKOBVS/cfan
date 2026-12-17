@@ -2,7 +2,7 @@ static void
 child_fans_enable_fail(void)
 {
 	fixture_reset();
-	c_table_fans_enable[2] = "/tmp/opencode/no-such-dir/pwm_enable";
+	c_table_fans_enable[LEN(c_table_fans_enable) - 1] = "/tmp/opencode/no-such-dir/pwm_enable";
 	c_fans_enable();
 }
 

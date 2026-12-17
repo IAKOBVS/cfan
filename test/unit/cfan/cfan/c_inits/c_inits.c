@@ -4,6 +4,7 @@ contract_c_inits(void)
 {
 	{
 		fixture_reset();
+		const int init_calls = fake_nvml.init_calls;
 		c_inits();
 		for (unsigned int i = 0; i < LEN(c_temp_fds); ++i)
 			CHECK(c_temp_fds[i] != -1, "c_inits opens temp sensors");
@@ -12,6 +13,7 @@ contract_c_inits(void)
 		char buf[16];
 		CHECK(read_file(fan_enable_paths[0], buf, sizeof(buf)) >= 1
 		      && buf[0] == PWM_ENABLE_MANUAL, "c_inits enables manual control");
-		CHECK(fake_nvml.init_calls >= 2, "c_inits invokes configured init callbacks");
+		CHECK(fake_nvml.init_calls == init_calls + 1,
+		      "c_inits invokes each configured init callback once");
 	}
 }

@@ -19,6 +19,8 @@ contract_find_curve(void)
 		CHECK(find_curve() == c_table_temptospeed_high, "find_curve high");
 		write_file(CFAN_PATH "/" CFAN_FILE_CURVE, "unknown\n", 8);
 		CHECK(find_curve() == FAN_CURVE_DEFAULT, "find_curve default fallback");
+		write_file(CFAN_PATH "/" CFAN_FILE_CURVE, "", 0);
+		CHECK(find_curve() == FAN_CURVE_DEFAULT, "find_curve empty file fallback");
 	}
 	{
 		int status = run_child(child_find_curve_missing);

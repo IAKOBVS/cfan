@@ -27,9 +27,11 @@ contract_integration_sysfs_curve_pwm(void)
 		clear_wrappers();
 
 		char buf[16];
-		CHECK(read_file(fan_paths[0], buf, sizeof(buf)) == 4 && !strcmp(buf, "255\n"),
-		      "integration applies full high-curve PWM at 72C");
-		CHECK(read_file(fan_enable_paths[0], buf, sizeof(buf)) >= 1
-		      && buf[0] == PWM_ENABLE_MANUAL, "integration keeps manual fan control");
+		for (unsigned int i = 0; i < LEN(c_fan_fds); ++i) {
+			CHECK(read_file(fan_paths[i], buf, sizeof(buf)) == 4 && !strcmp(buf, "255\n"),
+			      "integration applies full high-curve PWM at 72C");
+			CHECK(read_file(fan_enable_paths[i], buf, sizeof(buf)) >= 1
+			      && buf[0] == PWM_ENABLE_MANUAL, "integration keeps manual fan control");
+		}
 	}
 }

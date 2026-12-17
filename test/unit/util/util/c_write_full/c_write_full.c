@@ -71,6 +71,18 @@ contract_c_write_full(void)
 	{
 		int fd = open(fan_paths[0], O_WRONLY | O_TRUNC);
 		if (fd == -1) { fail("open"); return; }
+		inject_write_mode = 3;
+		ssize_t n = c_write_full(fd, "123\n", 4);
+		inject_write_mode = 0;
+		CHECK(n == 4, "write full short write retry return");
+		char buf[16];
+		CHECK(read_file(fan_paths[0], buf, sizeof(buf)) == 4 && !strcmp(buf, "123\n"),
+		      "write full short write retry content");
+		close(fd);
+	}
+	{
+		int fd = open(fan_paths[0], O_WRONLY | O_TRUNC);
+		if (fd == -1) { fail("open"); return; }
 		inject_write_mode = 2;
 		ssize_t n = c_write_full(fd, "123\n", 4);
 		inject_write_mode = 0;

@@ -29,4 +29,13 @@ contract_print_table(void)
 		CHECK(out && strstr(out, " 0%") && len > 1000, "print_table zero curve output");
 		free(out);
 	}
+	{
+		fixture_reset();
+		memset(print_test_table, 128, sizeof(print_test_table));
+		size_t len = 0;
+		char *out = capture_output(call_print_table, &len);
+		CHECK(out && strstr(out, "x 50%") && strstr(out, "x 51%") == NULL,
+		      "print_table mid-scale marker");
+		free(out);
+	}
 }

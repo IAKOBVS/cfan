@@ -54,6 +54,7 @@ TEST_SOURCES = (
     "table-temp.def.h",
     "cpu.generated.h",
     "table-fans.generated.h",
+    "../binaryfs/binaryfs.h",
     "tests/fake_nvml.h",
 )
 TEST_WRAP_FLAGS = (
@@ -193,7 +194,8 @@ def load_config(root: Path) -> BuildConfig:
     values = _parse_assignments((root / "config.mk").read_text(encoding="utf-8"))
     ldflags = tuple(shlex.split(_expand(values.get("LDFLAGS_CUDA", ""), values)))
     extra_headers = tuple(_expand(values.get("REQ_CUDA", ""), values).split())
-    cppflags = tuple(shlex.split(os.environ.get("CPPFLAGS", "")))
+    cppflags = tuple(shlex.split(_expand(values.get("CPPFLAGS", ""), values)))
+    cppflags += tuple(shlex.split(os.environ.get("CPPFLAGS", "")))
     env_ldflags = tuple(shlex.split(os.environ.get("LDFLAGS", "")))
     cflags: tuple[str, ...] = BASE_CFLAGS
     if profile == "dev":

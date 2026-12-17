@@ -14,6 +14,21 @@ contract_c_read_line_at(void)
 			fail("read line at rewind");
 	}
 	{
+		FILE *f = tmpfile();
+		if (!f) { fail("tmpfile"); return; }
+		char buf[8] = "x";
+		CHECK(c_read_line_at(fileno(f), buf, sizeof(buf), 0) == 0 && buf[0] == '\0',
+		      "empty file -> 0 and empty string");
+		fclose(f);
+	}
+	{
+		int fd = open(temp_paths[0], O_WRONLY);
+		if (fd == -1) { fail("open"); return; }
+		char buf[8];
+		CHECK(c_read_line_at(fd, buf, sizeof(buf), 0) == -1, "unreadable fd -> -1");
+		close(fd);
+	}
+	{
 		char b[8];
 		if (c_read_line_at(-1, b, sizeof b, 0) != -1) fail("read line at bad fd");
 	}

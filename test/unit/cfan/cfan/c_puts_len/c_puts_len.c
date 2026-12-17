@@ -14,6 +14,15 @@ contract_c_puts_len(void)
 		unlink_if_possible(target);
 	}
 	{
+		fixture_reset();
+		const char *target = "/tmp/opencode/cfan-fixture/puts-excl";
+		unlink_if_possible(target);
+		write_file(target, "x", 1);
+		CHECK(c_puts_len(target, O_CREAT | O_EXCL, "y", 1, 0644) == -1,
+		      "puts len exclusive create fails when file exists");
+		unlink_if_possible(target);
+	}
+	{
 		CHECK(c_puts_len("/tmp/opencode/no-such-dir/file", O_CREAT, "x", 1, 0644) == -1,
 		      "puts len missing directory");
 	}
