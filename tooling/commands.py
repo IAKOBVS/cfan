@@ -6,9 +6,10 @@ import shutil
 import subprocess
 from collections import Counter
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
-from .config import TEST_GROUPS, ensure_config_files, load_config
+from .config import TEST_GROUPS, BuildConfig, ensure_config_files, load_config
 from .ninja import write_build_file
 from .overlay import LEGACY_OVERLAY_DIR, OVERLAY_DIR, prepare_overlays
 
@@ -61,15 +62,33 @@ _GENERATED_HEADERS = (
     ("cpu.generated.h", "getcpufile"),
     ("table-fans.generated.h", "getpwmfiles"),
 )
+# Production-only sources reported by `coverage` (headers are header-only code).
+_COVERAGE_FILTERS = (
+    r".*/cfan\.c$",
+    r".*/cfan-print\.c$",
+    r".*/curve\.c$",
+    r".*/path\.h$",
+    r".*/step\.h$",
+    r".*/temp\.h$",
+    r".*/util\.h$",
+)
+# Flags that are incompatible with accurate gcov line/branch mapping.
+_COVERAGE_DROPPED_CFLAGS = frozenset({"-O2", "-march=native", "-flto", "-fanalyzer"})
+# Hidden directory holding every gcov artifact (*.gcno, *.gcda, objects, binaries).
+COVERAGE_DIR = Path(".coverage")
 
 
 class BuildError(Exception):
     pass
 
 
-def _run(command: Sequence[str], root: Path) -> None:
+def _run(
+    command: Sequence[str],
+    root: Path,
+    env: dict[str, str] | None = None,
+) -> None:
     try:
-        subprocess.run(tuple(command), cwd=root, check=True)
+        subprocess.run(tuple(command), cwd=root, check=True, env=env)
     except FileNotFoundError as exc:
         raise BuildError(f"missing executable: {command[0]}") from exc
     except subprocess.CalledProcessError as exc:
@@ -106,7 +125,9 @@ def _write_compdb(root: Path) -> None:
         raise BuildError("missing executable: ninja") from exc
     except subprocess.CalledProcessError as exc:
         raise BuildError(f"command failed ({exc.returncode}): ninja -t compdb") from exc
-    (root / "compile_commands.json").write_text(result.stdout, encoding="utf-8")
+    path = root / "compile_commands.json"
+    if not path.exists() or path.read_text(encoding="utf-8") != result.stdout:
+        path.write_text(result.stdout, encoding="utf-8")
 
 
 def _prepare(root: Path) -> None:
@@ -143,7 +164,7 @@ def test(root: Path) -> None:
 
 
 def _test_binaries(root: Path, prefix: str) -> tuple[Path, ...]:
-    return tuple(root / f"{prefix}-{group.key}" for group in TEST_GROUPS)
+    return tuple(root / ".test" / f"{prefix}-{group.key}" for group in TEST_GROUPS)
 
 
 def check(root: Path) -> None:
@@ -158,6 +179,72 @@ def check_legacy(root: Path) -> None:
         _run((str(binary),), root)
 
 
+def _coverage_config(root: Path) -> BuildConfig:
+    config = load_config(root)
+    # -fno-inline (plus the macros.h overlay rewrite) keeps each helper as one
+    # function per translation unit; otherwise every call site gets its own
+    # gcov branch set and branch coverage becomes meaningless.
+    cflags = tuple(
+        flag for flag in config.cflags if flag not in _COVERAGE_DROPPED_CFLAGS
+    ) + ("-O0", "-fno-inline", "-DCFAN_COVERAGE=1", "--coverage")
+    return replace(config, cflags=cflags, ldflags=config.ldflags + ("--coverage",))
+
+
+def _unit_binaries() -> tuple[str, ...]:
+    return tuple(
+        f"cfan-test-{group.key}"
+        for group in TEST_GROUPS
+        if group.path.parts[:2] == ("test", "unit")
+    )
+
+
+def _run_gcovr(root: Path) -> None:
+    command = ["gcovr", "--branch", "--print-summary"]
+    for pattern in _COVERAGE_FILTERS:
+        command.extend(("--filter", pattern))
+    _run(command, root)
+
+
+def _coverage_env(root: Path) -> dict[str, str]:
+    # Compiled objects live under .coverage, so gcov embeds an absolute
+    # .../.coverage/<name>.gcda path. Strip it and re-prefix so the data files
+    # stay in .coverage no matter where the tree is checked out.
+    prefix = (root / COVERAGE_DIR).resolve()
+    env = dict(os.environ)
+    env["GCOV_PREFIX"] = str(prefix)
+    env["GCOV_PREFIX_STRIP"] = str(max(len(prefix.parts) - 1, 0))
+    return env
+
+
+def _remove_gcov_files(directory: Path, *patterns: str, recursive: bool = True) -> None:
+    finder = directory.rglob if recursive else directory.glob
+    for pattern in patterns:
+        for path in finder(pattern):
+            path.unlink()
+
+
+def coverage(root: Path) -> None:
+    ensure_config_files(root)
+    _generate_headers(root)
+    coverage_dir = root / COVERAGE_DIR
+    coverage_dir.mkdir(exist_ok=True)
+    normal, legacy = prepare_overlays(root, coverage=True)
+    write_build_file(_coverage_config(root), normal, legacy, outdir=COVERAGE_DIR)
+    targets = tuple(f"{COVERAGE_DIR}/{target}" for target in _unit_binaries())
+    try:
+        _run_ninja(root, targets)
+        # Reset counters and sweep leftovers from older in-tree coverage runs.
+        _remove_gcov_files(coverage_dir, "*.gcda")
+        _remove_gcov_files(root, "*.gcda", "*.gcno", "*.gcov", recursive=False)
+        env = _coverage_env(root)
+        for target in targets:
+            _run((str(root / target),), root, env=env)
+        _run_gcovr(root)
+    finally:
+        # Leave the tree configured for normal builds again.
+        _prepare(root)
+
+
 def _remove_artifacts(root: Path) -> None:
     _run(["ninja", "-f", "build.ninja", "-t", "clean"], root)
     for depfile in root.glob("*.d"):
@@ -166,6 +253,11 @@ def _remove_artifacts(root: Path) -> None:
         path = root / state
         if path.exists():
             path.unlink()
+    _remove_gcov_files(root, "*.gcda", "*.gcno", "*.gcov", recursive=False)
+    for hidden_dir in (COVERAGE_DIR, Path(".test")):
+        path = root / hidden_dir
+        if path.exists():
+            shutil.rmtree(path)
     for overlay in (OVERLAY_DIR, LEGACY_OVERLAY_DIR):
         if overlay.exists():
             shutil.rmtree(overlay)
@@ -350,6 +442,7 @@ COMMANDS: dict[str, Callable[[Path], None]] = {
     "test": test,
     "check": check,
     "check-legacy-nvml": check_legacy,
+    "coverage": coverage,
     "clean": clean,
     "distclean": distclean,
     "config": config_command,

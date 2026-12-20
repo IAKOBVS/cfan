@@ -35,4 +35,12 @@ contract_c_gets_len(void)
 		unsigned int len = sizeof(buf);
 		CHECK(c_gets_len("/tmp/opencode", buf, &len) == -1, "gets len read error");
 	}
+	{
+		fixture_reset();
+		char buf[8];
+		unsigned int len = sizeof(buf);
+		wrap_close_fail_left = 1;
+		CHECK(c_gets_len(fan_paths[0], buf, &len) == -1, "gets len close error");
+		clear_wrappers();
+	}
 }

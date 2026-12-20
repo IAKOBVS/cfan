@@ -33,4 +33,16 @@ contract_c_gpu_bfs_init(void)
 	wrap_nanosleep_mode = 0;
 	CHECK(init_sleeps == 0, "init returns immediately when nvspeed is available");
 	CHECK(c_temp_gpu_bfs_get() == 42, "init attaches the counter");
+	/* A pending shutdown signal stops the startup wait immediately. */
+	bfs_reader_close(&c_gpu_bfs_reader);
+	(void)unlink(CFAN_GPU_BFS_PATH);
+	init_sleeps = 0;
+	c_sig_caught = 1;
+	wrap_nanosleep_mode = 1;
+	wrap_nanosleep_hook = count_init_sleep;
+	c_gpu_bfs_init();
+	wrap_nanosleep_hook = NULL;
+	wrap_nanosleep_mode = 0;
+	c_sig_caught = 0;
+	CHECK(init_sleeps == 0, "init stops waiting when a signal is caught");
 }

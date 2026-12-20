@@ -6,6 +6,27 @@ child_speeds_set_fail(void)
 	(void)c_speeds_set(10);
 }
 
+static void
+child_speeds_set_pwrite_fail(void)
+{
+	fixture_reset();
+	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i)
+		c_fan_fds[i] = open(fan_paths[i], O_WRONLY | O_TRUNC);
+	inject_pwrite_mode = 4;
+	(void)c_speeds_set(10);
+}
+
+static void
+child_speeds_set_pwrite_zero(void)
+{
+	fixture_reset();
+	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i)
+		c_fan_fds[i] = open(fan_paths[i], O_WRONLY | O_TRUNC);
+	errno = 0;
+	inject_pwrite_mode = 2;
+	(void)c_speeds_set(10);
+}
+
 /* spec_c_speeds_set */
 static void
 contract_c_speeds_set(void)
@@ -42,5 +63,11 @@ contract_c_speeds_set(void)
 	}
 	{
 		EXPECT_ABORT(run_child(child_speeds_set_fail), "bad fan fd terminates");
+	}
+	{
+		EXPECT_ABORT(run_child(child_speeds_set_pwrite_fail),
+		             "pwrite error terminates");
+		EXPECT_ABORT(run_child(child_speeds_set_pwrite_zero),
+		             "pwrite returning zero without errno terminates");
 	}
 }

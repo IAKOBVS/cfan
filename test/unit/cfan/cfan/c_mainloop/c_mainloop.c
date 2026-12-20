@@ -4,18 +4,80 @@ static void
 child_mainloop_bad_ramp(void)
 {
 	fixture_reset();
+	errno = EINVAL;
 	temptospeed = bad_curve;
 	c_mainloop();
+}
+
+static void
+child_mainloop_bad_ramp_no_errno(void)
+{
+	fixture_reset();
+	errno = 0;
+	temptospeed = bad_curve;
+	c_mainloop();
+}
+
+static unsigned int
+mainloop_fail_source(void)
+{
+	errno = 0;
+	return (unsigned int)-1;
+}
+
+static unsigned int
+mainloop_fail_source_errno(void)
+{
+	errno = EIO;
+	return (unsigned int)-1;
 }
 
 static void
 child_mainloop_temp_fail(void)
 {
 	fixture_reset();
-	c_table_fn_temps[0] = c_temp_sysfs_max_get;
-	if (LEN(c_table_fn_temps) > 1)
-		c_table_fn_temps[1] = c_temp_sysfs_max_get;
+	for (unsigned int i = 0; i < LEN(c_table_fn_temps); ++i)
+		c_table_fn_temps[i] = mainloop_fail_source;
 	wrap_nanosleep_mode = 2;
+	c_mainloop();
+}
+
+static void
+child_mainloop_temp_fail_errno(void)
+{
+	fixture_reset();
+	for (unsigned int i = 0; i < LEN(c_table_fn_temps); ++i)
+		c_table_fn_temps[i] = mainloop_fail_source_errno;
+	wrap_nanosleep_mode = 2;
+	c_mainloop();
+}
+
+static void
+child_mainloop_speed_write_fail(void)
+{
+	fixture_reset();
+	c_temp_fds[0] = open(temp_paths[0], O_RDONLY);
+	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i) {
+		write_file(fan_paths[i], "0\n", 2);
+		c_fan_fds[i] = open(fan_paths[i], O_WRONLY);
+	}
+	wrap_nanosleep_mode = 2;
+	inject_pwrite_mode = 4;
+	c_mainloop();
+}
+
+static void
+child_mainloop_speed_write_fail_no_errno(void)
+{
+	fixture_reset();
+	c_temp_fds[0] = open(temp_paths[0], O_RDONLY);
+	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i) {
+		write_file(fan_paths[i], "0\n", 2);
+		c_fan_fds[i] = open(fan_paths[i], O_WRONLY);
+	}
+	wrap_nanosleep_mode = 2;
+	errno = 0;
+	inject_pwrite_mode = 2;
 	c_mainloop();
 }
 
@@ -57,8 +119,18 @@ contract_c_mainloop(void)
 	}
 	{
 		EXPECT_ABORT(run_child(child_mainloop_bad_ramp), "invalid ramp config terminates");
+		EXPECT_ABORT(run_child(child_mainloop_bad_ramp_no_errno),
+		             "invalid ramp config without errno terminates");
 	}
 	{
 		EXPECT_ABORT(run_child(child_mainloop_temp_fail), "all temperature failure terminates");
+		EXPECT_ABORT(run_child(child_mainloop_temp_fail_errno),
+		             "temperature failure with errno terminates");
+	}
+	{
+		EXPECT_ABORT(run_child(child_mainloop_speed_write_fail),
+		             "speed write failure terminates");
+		EXPECT_ABORT(run_child(child_mainloop_speed_write_fail_no_errno),
+		             "speed write failure without errno terminates");
 	}
 }

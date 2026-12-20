@@ -19,7 +19,17 @@ def write_build_file(
     config: BuildConfig,
     normal_overlay: Path,
     legacy_overlay: Path,
+    outdir: Path | None = None,
 ) -> Path:
+    def _output(name: str) -> str:
+        return f"{outdir}/{name}" if outdir is not None else name
+
+    # Test executables and their objects never sit in the repo root.
+    test_root = Path(".test") if outdir is None else Path(outdir)
+
+    def _test_output(name: str) -> str:
+        return f"{test_root}/{name}"
+
     required = _flags(config.required_headers)
     launcher = f"{config.ccache} " if config.ccache else ""
     compile_cmd = f"{launcher}$cc $cflags $cppflags -MMD -MF $out.d -c $in -o $out"
@@ -65,9 +75,9 @@ def write_build_file(
         f"  command = {link_cmd}",
         "  description = LINK $out",
         "",
-        f"build cfan.o: cc cfan.c | {required}",
-        f"build cfan-print.o: cc cfan-print.c | {required}",
-        f"build cfan-debug.o: ccdebug cfan.c | {required}",
+        f"build {_output('cfan.o')}: cc cfan.c | {required}",
+        f"build {_output('cfan-print.o')}: cc cfan-print.c | {required}",
+        f"build {_output('cfan-debug.o')}: ccdebug cfan.c | {required}",
     ]
 
     normal_binaries: list[str] = []
@@ -80,8 +90,8 @@ def write_build_file(
             overlay / Path(source).name for source in config.test_sources
         )
         for group, runner, contracts in entries:
-            object_name = f"{prefix}-{group.key}.o"
-            binary_name = f"{prefix}-{group.key}"
+            object_name = _test_output(f"{prefix}-{group.key}.o")
+            binary_name = _test_output(f"{prefix}-{group.key}")
             dependencies = overlay_inputs + tuple(config.root / header for header in HARNESS_HEADERS) + contracts
             test_cppflags = f"-I {overlay} -I {include_dir}"
             lines.extend(
@@ -97,13 +107,13 @@ def write_build_file(
 
     lines.extend(
         [
-            "build cfan: link cfan.o",
-            "build cfan-print: link cfan-print.o",
-            "build cfan-debug: link cfan-debug.o",
+            f"build {_output('cfan')}: link {_output('cfan.o')}",
+            f"build {_output('cfan-print')}: link {_output('cfan-print.o')}",
+            f"build {_output('cfan-debug')}: link {_output('cfan-debug.o')}",
             f"build cfan-test: phony {_paths(tuple(normal_binaries))}",
             f"build cfan-test-legacy-nvml: phony {_paths(tuple(legacy_binaries))}",
             "",
-            "default cfan cfan-print",
+            f"default {_output('cfan')} {_output('cfan-print')}",
             "",
         ]
     )

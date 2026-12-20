@@ -21,6 +21,11 @@ __pycache__/
 
 # Object files
 *.o
+*.gcda
+*.gcno
+*.gcov
+/.coverage/
+/.test/
 *.ko
 *.obj
 *.elf

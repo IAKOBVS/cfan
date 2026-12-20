@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
+#include <regex.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -55,6 +56,11 @@ fail(const char *msg)
 extern int __real_access(const char *, int);
 extern int __real_glob(const char *, int, int (*)(const char *, int), glob_t *);
 extern int __real_open(const char *, int, ...);
+extern int __real_mkdir(const char *, mode_t);
+extern int __real_close(int);
+extern int __real_chmod(const char *, mode_t);
+extern int __real_regcomp(regex_t *, const char *, int);
+extern void *__real_malloc(size_t);
 extern int __real_nanosleep(const struct timespec *, struct timespec *);
 extern void *__real_calloc(size_t, size_t);
 
@@ -66,16 +72,25 @@ extern ssize_t __real_write(int, const void *, size_t);
 extern ssize_t __real_pwrite(int, const void *, size_t, off_t);
 
 static const char *wrap_access_fail_path;
+static int wrap_access_errno = ENOENT;
 static int wrap_glob_mode;
 static const char *wrap_glob_result;
 static const char *wrap_open_fail_path;
 static int wrap_open_fail_left;
+static int wrap_open_errno = ENOENT;
 static int wrap_open_log_fd = -1;
 static TEST_UNUSED int child_log_fd = -1;
 static int wrap_signal_fail_at;
+static int wrap_signal_errno = EINVAL;
 static int wrap_nanosleep_mode;
 static int wrap_calloc_fail;
+static int wrap_close_fail_left;
+static int wrap_mkdir_fail;
+static const char *wrap_chmod_fail_path;
+static int wrap_malloc_fail;
+static int wrap_regcomp_fail;
 static int inject_read_eintr;
+static int inject_read_err;
 static int inject_pread_eintr;
 static int inject_write_mode;
 static int inject_pwrite_mode;
@@ -84,7 +99,7 @@ int
 __wrap_access(const char *path, int mode)
 {
 	if (wrap_access_fail_path && !strcmp(path, wrap_access_fail_path)) {
-		errno = ENOENT;
+		errno = wrap_access_errno;
 		return -1;
 	}
 	return __real_access(path, mode);
@@ -102,7 +117,8 @@ __wrap_glob(const char *pattern, int flags, int (*errfunc)(const char *, int), g
 	if (wrap_glob_mode == 1) {
 		const char *found = wrap_glob_result ? wrap_glob_result : "/tmp/opencode/fake-resolved";
 		pglob->gl_pathc = 1;
-		pglob->gl_pathv = malloc(2 * sizeof(char *));
+		/* __real_malloc: never consume a test's malloc-failure injection. */
+		pglob->gl_pathv = __real_malloc(2 * sizeof(char *));
 		if (pglob->gl_pathv == NULL)
 			return GLOB_NOSPACE;
 		pglob->gl_pathv[0] = strdup(found);
@@ -133,7 +149,7 @@ __wrap_open(const char *path, int flags, ...)
 		if (wrap_open_fail_left != 0) {
 			if (wrap_open_fail_left > 0)
 				--wrap_open_fail_left;
-			errno = ENOENT;
+			errno = wrap_open_errno;
 			return -1;
 		}
 	}
@@ -144,7 +160,7 @@ test_sighandler
 __wrap_signal(int sig, test_sighandler handler)
 {
 	if (wrap_signal_fail_at > 0 && --wrap_signal_fail_at == 0) {
-		errno = EINVAL;
+		errno = wrap_signal_errno;
 		return SIG_ERR;
 	}
 	return __real_signal(sig, handler);
@@ -174,12 +190,71 @@ __wrap_calloc(size_t count, size_t size)
 	return __real_calloc(count, size);
 }
 
+int
+__wrap_mkdir(const char *path, mode_t mode)
+{
+	if (wrap_mkdir_fail) {
+		wrap_mkdir_fail = 0;
+		errno = EACCES;
+		return -1;
+	}
+	return __real_mkdir(path, mode);
+}
+
+int
+__wrap_close(int fd)
+{
+	if (wrap_close_fail_left != 0) {
+		if (wrap_close_fail_left > 0)
+			--wrap_close_fail_left;
+		errno = EIO;
+		return -1;
+	}
+	return __real_close(fd);
+}
+
+int
+__wrap_chmod(const char *path, mode_t mode)
+{
+	if (wrap_chmod_fail_path && !strcmp(path, wrap_chmod_fail_path)) {
+		errno = EIO;
+		return -1;
+	}
+	return __real_chmod(path, mode);
+}
+
+void *
+__wrap_malloc(size_t size)
+{
+	if (wrap_malloc_fail) {
+		wrap_malloc_fail = 0;
+		errno = ENOMEM;
+		return NULL;
+	}
+	return __real_malloc(size);
+}
+
+int
+__wrap_regcomp(regex_t *preg, const char *pattern, int cflags)
+{
+	if (wrap_regcomp_fail) {
+		wrap_regcomp_fail = 0;
+		return REG_BADPAT;
+	}
+	return __real_regcomp(preg, pattern, cflags);
+}
+
 ssize_t
 __wrap_read(int fd, void *buf, size_t len)
 {
 	if (inject_read_eintr) {
 		inject_read_eintr = 0;
 		errno = EINTR;
+		return -1;
+	}
+	if (inject_read_err) {
+		inject_read_err = 0;
+		errno = EIO;
 		return -1;
 	}
 	return __real_read(fd, buf, len);
@@ -217,6 +292,7 @@ __wrap_pwrite(int fd, const void *buf, size_t len, off_t off)
 		inject_pwrite_mode = 0;
 		if (mode == 1) { errno = EINTR; return -1; }
 		if (mode == 3) return __real_pwrite(fd, buf, len > 1 ? len / 2 : len, off);
+		if (mode == 4) { errno = EIO; return -1; }
 		return 0;
 	}
 	return __real_pwrite(fd, buf, len, off);
@@ -241,20 +317,41 @@ static TEST_UNUSED void
 clear_wrappers(void)
 {
 	wrap_access_fail_path = NULL;
+	wrap_access_errno = ENOENT;
 	wrap_glob_mode = 0;
 	wrap_glob_result = NULL;
 	wrap_open_fail_path = NULL;
 	wrap_open_fail_left = 0;
+	wrap_open_errno = ENOENT;
 	wrap_open_log_fd = -1;
 	wrap_signal_fail_at = 0;
+	wrap_signal_errno = EINVAL;
 	wrap_nanosleep_mode = 0;
 	wrap_nanosleep_hook = NULL;
 	wrap_calloc_fail = 0;
+	wrap_close_fail_left = 0;
+	wrap_mkdir_fail = 0;
+	wrap_chmod_fail_path = NULL;
+	wrap_malloc_fail = 0;
+	wrap_regcomp_fail = 0;
 	inject_read_eintr = 0;
+	inject_read_err = 0;
 	inject_pread_eintr = 0;
 	inject_write_mode = 0;
 	inject_pwrite_mode = 0;
 }
+
+#ifdef CFAN_COVERAGE
+extern void __gcov_dump(void);
+
+static void
+coverage_dump_on_abort(int sig)
+{
+	__gcov_dump();
+	(void)signal(sig, SIG_DFL);
+	(void)raise(sig);
+}
+#endif
 
 static TEST_UNUSED void
 unlink_if_possible(const char *path)
@@ -305,6 +402,9 @@ fixture_reset(void)
 	unsigned int i;
 
 	clear_wrappers();
+#ifdef CFAN_COVERAGE
+	(void)signal(SIGABRT, coverage_dump_on_abort);
+#endif
 	remove_runtime();
 	(void)mkdir("/tmp/opencode", 0777);
 	fixture_lock();
@@ -413,7 +513,11 @@ run_child(void (*fn)(void))
 	if (pid == -1) { fail("fork"); return 0; }
 	if (pid == 0) {
 		fn();
+#ifdef CFAN_COVERAGE
+		exit(0);
+#else
 		_exit(0);
+#endif
 	}
 	int status = 0;
 	(void)waitpid(pid, &status, 0);
@@ -464,7 +568,11 @@ capture_child(void (*fn)(void), int which, char **out, size_t *out_len)
 		fn();
 		(void)fflush(stdout);
 		(void)fflush(stderr);
+#ifdef CFAN_COVERAGE
+		exit(0);
+#else
 		_exit(0);
+#endif
 	}
 	close(p[1]);
 	char *buf = malloc(65536);

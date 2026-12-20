@@ -43,6 +43,28 @@ child_init_fan_fail(void)
 	c_init();
 }
 
+static void
+child_init_temp_fail_no_errno(void)
+{
+	fixture_reset();
+	wrap_open_fail_path = temp_paths[0];
+	wrap_open_fail_left = -1;
+	wrap_open_errno = 0;
+	wrap_nanosleep_mode = 1;
+	c_init();
+}
+
+static void
+child_init_fan_fail_no_errno(void)
+{
+	fixture_reset();
+	wrap_open_fail_path = fan_paths[0];
+	wrap_open_fail_left = -1;
+	wrap_open_errno = 0;
+	wrap_nanosleep_mode = 1;
+	c_init();
+}
+
 /* spec_c_init */
 static void
 contract_c_init(void)
@@ -99,5 +121,9 @@ contract_c_init(void)
 	}
 	{
 		EXPECT_ABORT(run_child(child_init_fan_fail), "fan open failure terminates");
+		EXPECT_ABORT(run_child(child_init_temp_fail_no_errno),
+		             "temp open failure without errno terminates");
+		EXPECT_ABORT(run_child(child_init_fan_fail_no_errno),
+		             "fan open failure without errno terminates");
 	}
 }

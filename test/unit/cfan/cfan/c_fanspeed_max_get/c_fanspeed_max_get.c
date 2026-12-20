@@ -11,6 +11,7 @@ child_fanspeed_max_empty(void)
 {
 	fixture_reset();
 	write_file(fan_paths[0], "", 0);
+	errno = 0;
 	(void)c_fanspeed_max_get();
 }
 

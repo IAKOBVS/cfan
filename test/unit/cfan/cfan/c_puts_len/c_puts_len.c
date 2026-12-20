@@ -39,4 +39,14 @@ contract_c_puts_len(void)
 		CHECK(stat(target, &st) == 0 && st.st_size == 0, "puts len empty file");
 		unlink_if_possible(target);
 	}
+	{
+		fixture_reset();
+		const char *target = "/tmp/opencode/cfan-fixture/puts-close";
+		unlink_if_possible(target);
+		wrap_close_fail_left = 1;
+		CHECK(c_puts_len(target, O_CREAT | O_TRUNC, "x", 1, 0644) == -1,
+		      "puts len close failure");
+		clear_wrappers();
+		unlink_if_possible(target);
+	}
 }

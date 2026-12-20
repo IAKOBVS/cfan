@@ -6,6 +6,15 @@ child_fans_enable_fail(void)
 	c_fans_enable();
 }
 
+static void
+child_fans_enable_fail_no_errno(void)
+{
+	fixture_reset();
+	errno = 0;
+	inject_write_mode = 2;
+	c_fans_enable();
+}
+
 /* spec_c_fans_enable */
 static void
 contract_c_fans_enable(void)
@@ -22,5 +31,9 @@ contract_c_fans_enable(void)
 	{
 		int status = run_child(child_fans_enable_fail);
 		CHECK(WIFSIGNALED(status), "fan enable failure terminates process");
+	}
+	{
+		int status = run_child(child_fans_enable_fail_no_errno);
+		CHECK(WIFSIGNALED(status), "fan enable failure without errno terminates process");
 	}
 }

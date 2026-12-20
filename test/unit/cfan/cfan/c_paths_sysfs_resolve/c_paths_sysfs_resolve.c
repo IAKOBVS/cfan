@@ -8,6 +8,18 @@ child_paths_sysfs_resolve_fail(void)
 	c_paths_sysfs_resolve();
 }
 
+static void
+child_paths_sysfs_resolve_fail_no_errno(void)
+{
+	fixture_reset();
+	c_table_temps[0] = sysfs_like_path;
+	wrap_access_fail_path = sysfs_like_path;
+	wrap_access_errno = 0;
+	wrap_regcomp_fail = 1;
+	errno = 0;
+	c_paths_sysfs_resolve();
+}
+
 /* spec_c_paths_sysfs_resolve */
 static void
 contract_c_paths_sysfs_resolve(void)
@@ -35,5 +47,7 @@ contract_c_paths_sysfs_resolve(void)
 	}
 	{
 		EXPECT_ABORT(run_child(child_paths_sysfs_resolve_fail), "path resolution failure terminates");
+		EXPECT_ABORT(run_child(child_paths_sysfs_resolve_fail_no_errno),
+		             "path resolution failure without errno terminates");
 	}
 }

@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-12-20 16:37
+
+### Scope gcov artifacts into .coverage/
+
+- **`tooling/ninja.py`**: `write_build_file` takes an optional `outdir` and prefixes every object, binary, and default target with it.
+- **`tooling/commands.py`**: `coverage` builds the unit binaries into `.coverage/`, runs them with `GCOV_PREFIX`/`GCOV_PREFIX_STRIP` so `.gcda` files land there too, and sweeps stale root-level gcov files. `clean` removes `.coverage/` and any root-level `*.gcda`/`*.gcno`/`*.gcov`.
+- **`.gitignore`**: Ignores `/.coverage/` and `*.gcov`.
+
+Verified: `python3 build.py coverage` reports 98.9% lines / 97.5% branches and leaves no gcov files in the repo root; `python3 build.py check` passes.
+
+## 2026-12-20 14:04
+
+### Coverage command and branch-coverage test closures
+
+- **`tooling/commands.py`**: Added `coverage` (GCC `--coverage`, `-O0`,
+  dropping LTO/analyzer/march=native), which builds only the unit binaries,
+  runs them, and reports gcovr line+branch coverage filtered to `cfan.c`,
+  `cfan-print.c`, `curve.c`, `path.h`, `step.h`, `temp.h`, and `util.h`.
+- **`tooling/overlay.py`**: The coverage overlay drops `__always_inline` so
+  each helper is measured once per translation unit instead of once per call
+  site.
+- **`tooling/config.py` / `test/include/harness.h`**: Added fault injection for
+  `close`, `chmod`, `mkdir`, `malloc`, and `regcomp`; forked children now flush
+  gcov data on normal exit and on abort during coverage runs.
+- **Tests**: Closed the remaining reachable branches (child exit/abort paths,
+  error paths with and without `errno`, close failures, duplicate curve
+  points, and the non-medium/high curve setup path).
+
+Verified: `python3 build.py coverage` reports 98.9% lines / 97.5% branches;
+the only remaining gaps are unreachable defensive code. `check`,
+`check-legacy-nvml`, and `spec-check` pass.
+
 ## 2026-12-18 00:26
 
 ### binaryfs heartbeat and startup wait for nvspeed

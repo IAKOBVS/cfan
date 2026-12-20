@@ -68,4 +68,34 @@ contract_path_sysfs_resolve(void)
 			free(p);
 		free(input);
 	}
+	{
+		char *input = strdup(sysfs_like_path);
+		CHECK(input != NULL, "strdup fixture path");
+		if (input == NULL)
+			return;
+		wrap_access_fail_path = sysfs_like_path;
+		wrap_regcomp_fail = 1;
+		char *p = path_sysfs_resolve(input);
+		clear_wrappers();
+		CHECK(p == NULL, "regex compile error returns NULL");
+		if (p != input)
+			free(p);
+		free(input);
+	}
+	{
+		char *input = strdup(sysfs_like_path);
+		CHECK(input != NULL, "strdup fixture path");
+		if (input == NULL)
+			return;
+		wrap_access_fail_path = sysfs_like_path;
+		wrap_glob_mode = 1;
+		wrap_glob_result = sysfs_resolved_path;
+		wrap_malloc_fail = 1;
+		char *p = path_sysfs_resolve(input);
+		clear_wrappers();
+		CHECK(p == NULL, "allocation failure returns NULL");
+		if (p != input)
+			free(p);
+		free(input);
+	}
 }

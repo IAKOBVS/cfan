@@ -6,6 +6,26 @@ child_find_curve_missing(void)
 	(void)find_curve();
 }
 
+static void
+child_find_curve_read_fail(void)
+{
+	fixture_reset();
+	ensure_runtime();
+	write_file(CFAN_PATH "/" CFAN_FILE_CURVE, "high\n", 5);
+	inject_read_err = 1;
+	(void)find_curve();
+}
+
+static void
+child_find_curve_close_fail(void)
+{
+	fixture_reset();
+	ensure_runtime();
+	write_file(CFAN_PATH "/" CFAN_FILE_CURVE, "high\n", 5);
+	wrap_close_fail_left = 1;
+	(void)find_curve();
+}
+
 /* spec_find_curve_cfan_print */
 static void
 contract_find_curve(void)
@@ -25,5 +45,11 @@ contract_find_curve(void)
 	{
 		int status = run_child(child_find_curve_missing);
 		CHECK(WIFSIGNALED(status), "find_curve missing file terminates");
+	}
+	{
+		EXPECT_ABORT(run_child(child_find_curve_read_fail),
+		             "find_curve read failure terminates");
+		EXPECT_ABORT(run_child(child_find_curve_close_fail),
+		             "find_curve close failure terminates");
 	}
 }

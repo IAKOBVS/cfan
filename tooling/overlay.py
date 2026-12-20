@@ -13,11 +13,19 @@ def runner_name(group: TestGroup) -> str:
     return f"runner-{group.key}.c"
 
 
-def _rewrite(name: str, text: str, legacy: bool) -> str:
+def _rewrite(name: str, text: str, legacy: bool, coverage: bool = False) -> str:
     lines = text.splitlines(keepends=True)
     rewritten: list[str] = []
     for line in lines:
-        if name == "gpu-nvidia.h":
+        if name == "macros.h" and coverage:
+            # Drop __always_inline so each helper is one function per
+            # translation unit; per-call-site copies inflate gcov branches.
+            line = re.sub(
+                r"^([ \t]*#[ \t]*define ATTR_INLINE )__always_inline([ \t]*)$",
+                r"\1",
+                line,
+            )
+        elif name == "gpu-nvidia.h":
             line = re.sub(r'define NVML_HEADER .*', 'define NVML_HEADER "fake_nvml.h"', line)
             if legacy:
                 line = re.sub(
@@ -142,20 +150,22 @@ def write_runners(root: Path, destination: Path) -> tuple[tuple[TestGroup, Path,
     return tuple(entries)
 
 
-def _prepare(root: Path, destination: Path, legacy: bool) -> Path:
+def _prepare(root: Path, destination: Path, legacy: bool, coverage: bool) -> Path:
     destination.mkdir(parents=True, exist_ok=True)
     for source in TEST_SOURCES:
         data = (root / source).read_bytes()
         name = Path(source).name
-        if name in {"gpu-nvidia.h", "config.h", "table-temp.h"}:
+        if name in {"gpu-nvidia.h", "config.h", "table-temp.h"} or (
+            coverage and name == "macros.h"
+        ):
             text = data.decode("utf-8")
-            data = _rewrite(name, text, legacy).encode("utf-8")
+            data = _rewrite(name, text, legacy, coverage).encode("utf-8")
         _write_if_changed(destination / name, data)
     write_runners(root, destination)
     return destination
 
 
-def prepare_overlays(root: Path) -> tuple[Path, Path]:
-    normal = _prepare(root, OVERLAY_DIR, False)
-    legacy = _prepare(root, LEGACY_OVERLAY_DIR, True)
+def prepare_overlays(root: Path, coverage: bool = False) -> tuple[Path, Path]:
+    normal = _prepare(root, OVERLAY_DIR, False, coverage)
+    legacy = _prepare(root, LEGACY_OVERLAY_DIR, True, coverage)
     return normal, legacy

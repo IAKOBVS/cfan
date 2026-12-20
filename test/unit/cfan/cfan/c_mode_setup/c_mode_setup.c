@@ -4,6 +4,54 @@ child_mode_setup_again(void)
 	(void)c_mode_setup();
 }
 
+static void
+child_mode_setup_curve_fail(void)
+{
+	fixture_reset();
+	temptospeed = c_table_temptospeed_med;
+	wrap_open_fail_path = CFAN_PATH "/" CFAN_FILE_CURVE;
+	wrap_open_fail_left = -1;
+	c_mode_setup();
+}
+
+static void
+child_mode_setup_high_curve_fail(void)
+{
+	fixture_reset();
+	temptospeed = c_table_temptospeed_high;
+	wrap_open_fail_path = CFAN_PATH "/" CFAN_FILE_CURVE;
+	wrap_open_fail_left = -1;
+	c_mode_setup();
+}
+
+static void
+child_mode_setup_chmod_fail(void)
+{
+	fixture_reset();
+	temptospeed = c_table_temptospeed_med;
+	wrap_chmod_fail_path = CFAN_PATH "/" CFAN_FILE_CURVE;
+	c_mode_setup();
+}
+
+static unsigned char other_curve[120];
+
+static void
+child_mode_setup_other_curve(void)
+{
+	fixture_reset();
+	temptospeed = other_curve;
+	c_mode_setup();
+}
+
+static void
+child_mode_setup_mkdir_fail(void)
+{
+	fixture_reset();
+	temptospeed = c_table_temptospeed_med;
+	wrap_mkdir_fail = 1;
+	c_mode_setup();
+}
+
 /* spec_c_mode_setup */
 static void
 contract_c_mode_setup(void)
@@ -56,5 +104,17 @@ contract_c_mode_setup(void)
 		CHECK(out != NULL && strstr(out, "another instance") != NULL,
 		      "second instance message");
 		free(out);
+	}
+	{
+		EXPECT_ABORT(run_child(child_mode_setup_curve_fail),
+		             "medium curve write failure terminates");
+		EXPECT_ABORT(run_child(child_mode_setup_high_curve_fail),
+		             "high curve write failure terminates");
+		EXPECT_ABORT(run_child(child_mode_setup_chmod_fail),
+		             "curve chmod failure terminates");
+		EXPECT_ABORT(run_child(child_mode_setup_other_curve),
+		             "non-medium curve skips curve file and fails chmod");
+		EXPECT_ABORT(run_child(child_mode_setup_mkdir_fail),
+		             "unexpected mkdir failure terminates");
 	}
 }
