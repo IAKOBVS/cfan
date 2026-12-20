@@ -15,4 +15,12 @@ contract_c_temp_gpu_bfs_get(void)
 	CHECK(c_temp_gpu_bfs_get() == 119, "last curve index accepted");
 	bfs_counter_set(CFAN_GPU_BFS_PATH, 0);
 	CHECK(c_temp_gpu_bfs_get() == 0, "zero degrees accepted");
+	/* Heartbeat: an unchanged seq is tolerated for a few ticks, then stale. */
+	bfs_counter_set(CFAN_GPU_BFS_PATH, 47);
+	CHECK(c_temp_gpu_bfs_get() == 47, "fresh heartbeat");
+	for (unsigned int i = 1; i < CFAN_GPU_BFS_STALE_TICKS; ++i)
+		CHECK(c_temp_gpu_bfs_get() == 47, "heartbeat within grace");
+	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1, "stale heartbeat rejected");
+	bfs_counter_set(CFAN_GPU_BFS_PATH, 48);
+	CHECK(c_temp_gpu_bfs_get() == 48, "heartbeat recovers on a new write");
 }

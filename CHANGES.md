@@ -1,5 +1,51 @@
 # Changelog
 
+## 2026-12-18 00:26
+
+### binaryfs heartbeat and startup wait for nvspeed
+
+- **`cfan.c` `c_gpu_bfs_init()`**: After opening the counter, retries the
+  non-blocking read for up to 10 attempts one `INTERVAL_UPDATE` apart (the same
+  grace `c_init` gives sysfs sensors). It returns without the GPU source if
+  nvspeed never appears; it never terminates the process for a missing counter.
+- **`cfan.c` `c_temp_gpu_bfs_get()`**: Uses `bfs_read_weak_seq()`. An unchanged
+  seq for `CFAN_GPU_BFS_STALE_TICKS` reads means nvspeed stopped or hung, and
+  the source is treated as unavailable until a new write.
+- **`config.def.h` / `config.h`**: Added `CFAN_GPU_BFS_STALE_TICKS` (default 3).
+- **`test/include/harness.h`**: Suppresses real sleeps while the fixture runs
+  the startup wait.
+- **Tests**: `c_gpu_bfs_init` covers ten attempts (nine sleeps) without
+  nvspeed and zero sleeps when it is available; `c_temp_gpu_bfs_get` covers
+  the heartbeat grace, stale rejection, and recovery after a new write.
+
+Verified: `python3 build.py check` and `check-legacy-nvml` 49/49 contracts in
+9 groups; `spec-check` passes.
+
+## 2026-12-17 23:56
+
+### binaryfs handle hardening follow-up
+
+`../binaryfs/binaryfs.h` now retries `EINTR`, preserves `errno` across successful calls, refuses to reopen an already-open handle (`-EBUSY`), and requires handles to be zero-initialised.
+
+- **`cfan.c` `c_gpu_bfs_init()`**: Ignores `-EBUSY`, making the init hook idempotent (the test harness runs init callbacks more than once).
+- **`test/include/harness.h`**: Zero-initialises the local binaryfs writer and closes/reopens the reader handle in `fixture_reset`.
+- **`test/unit/cfan/cfan/c_gpu_bfs_init`**: Closes the handle before testing a fresh init.
+
+Verified: `python3 build.py check` and `check-legacy-nvml` 49/49 contracts; `spec-check` passes.
+
+## 2026-12-17 23:31
+
+### Regression coverage for the binaryfs GPU temperature source
+
+- **`test/unit/cfan/cfan/c_temp_max_get/c_temp_max_get.c`**: The binaryfs GPU
+  source participates in the maximum (90 beats the NVML fixture's 72), and a
+  missing counter falls back to the other sources (72).
+- **`test/unit/cfan/cfan/c_temp_gpu_bfs_get/c_temp_gpu_bfs_get.c`**: Zero
+  degrees is accepted as a valid reading.
+
+Verified: `python3 build.py check` and `check-legacy-nvml` 49/49 contracts in
+9 groups; `spec-check` passes.
+
 ## 2026-12-17 22:38
 
 ### GPU temperature source now uses binaryfs by default

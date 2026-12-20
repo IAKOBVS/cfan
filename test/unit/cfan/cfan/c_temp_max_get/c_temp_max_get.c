@@ -56,14 +56,18 @@ contract_c_temp_max_get(void)
 		/* The binaryfs GPU source (90) beats the NVML fixture (72). */
 		fixture_reset();
 		c_temp_fds[0] = open(temp_paths[0], O_RDONLY);
+		c_table_fn_temps[1] = c_temp_gpu_bfs_get;
+		if (LEN(c_table_fn_temps) > 2)
+			c_table_fn_temps[2] = nv_temp_gpu_get_max;
 		bfs_counter_set(CFAN_GPU_BFS_PATH, 90);
 		CHECK(c_temp_max_get() == 90, "binaryfs GPU source participates in the max");
 	}
 	{
 		fixture_reset();
 		c_temp_fds[0] = open(temp_paths[0], O_RDONLY);
-		unsigned int got = c_temp_max_get();
-		fprintf(stderr, "DEBUG missing bfs max=%u\n", got);
-		CHECK(got == 72, "missing binaryfs counter falls back to other sources");
+		c_table_fn_temps[1] = c_temp_gpu_bfs_get;
+		if (LEN(c_table_fn_temps) > 2)
+			c_table_fn_temps[2] = nv_temp_gpu_get_max;
+		CHECK(c_temp_max_get() == 72, "missing binaryfs counter falls back to other sources");
 	}
 }

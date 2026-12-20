@@ -1,5 +1,5 @@
 # binaryfs shared-memory IPC header (sibling project)
-CPPFLAGS += -I../binaryfs
+CPPFLAGS += -Ilib
 
 # NVML (uncomment to disable)
 LIB_CUDA = /opt/cuda/lib64

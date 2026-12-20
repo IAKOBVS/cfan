@@ -364,7 +364,14 @@ fixture_reset(void)
 #if CFAN_TEMP_GPU_BFS
 	c_table_fn_temps[1] = c_temp_gpu_bfs_get;
 	bfs_reader_close(&c_gpu_bfs_reader);
-	c_gpu_bfs_init();
+	{
+		/* c_gpu_bfs_init waits up to 10 attempts for nvspeed;
+		 * do not really sleep in tests. */
+		int saved_mode = wrap_nanosleep_mode;
+		wrap_nanosleep_mode = 1;
+		c_gpu_bfs_init();
+		wrap_nanosleep_mode = saved_mode;
+	}
 #else
 	c_table_fn_temps[1] = nv_temp_gpu_get_max;
 #endif
@@ -376,7 +383,7 @@ fixture_reset(void)
 static TEST_UNUSED void
 bfs_counter_set(const char *path, int64_t value)
 {
-	bfs_writer_ty writer;
+	bfs_writer_ty writer = {0};
 	if (bfs_writer_open(&writer, path) != 0) {
 		fail("bfs writer open");
 		return;

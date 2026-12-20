@@ -28,6 +28,10 @@
 #	define CFAN_TEMP_GPU_BFS  1
 #	define CFAN_GPU_BFS_PATH  "/tmp/nvspeed/temp.bfs"
 #	define CFAN_GPU_TEMP_FILE "/tmp/nvspeed/temp"
+/* Reads without a new binaryfs seq (nvspeed heartbeat) before the GPU source
+ * is treated as stale. nvspeed bumps seq every INTERVAL (1 s by default), so
+ * keep this above the ratio of this loop's period to nvspeed's. */
+#	define CFAN_GPU_BFS_STALE_TICKS 3
 
 /* Fan speed: 0-255
  * c_table_temptospeed[temperature] = speed */

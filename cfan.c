@@ -6,6 +6,7 @@
 #include <assert.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <stdint.h>
 #include <time.h>
 
 #include <sys/stat.h>
@@ -39,6 +40,8 @@ static int c_temp_fds[LEN(c_table_temps)];
 static int c_fan_fds[LEN(c_table_fans)];
 #if CFAN_TEMP_GPU_BFS
 static bfs_reader_ty c_gpu_bfs_reader;
+static uint64_t c_gpu_bfs_last_seq;
+static unsigned int c_gpu_bfs_stale_ticks;
 #endif
 static volatile sig_atomic_t c_sig_caught;
 static const struct timespec c_sleeptime = {INTERVAL_UPDATE, 0};
@@ -85,47 +88,68 @@ c_temp_sysfs_max_get(void)
 
 #if CFAN_TEMP_GPU_BFS
 /**
- * @brief c_gpu_bfs_init: record the binaryfs GPU temperature counter path.
+ * @brief c_gpu_bfs_init: open the binaryfs GPU temperature counter and wait for nvspeed.
  *
- * Calls bfs_reader_open, which only copies the path into the handle; the
- * counter is attached lazily by the first c_temp_gpu_bfs_get call. A bad path
- * is fatal via DIE_GRACEFUL.
+ * Calls bfs_reader_open, then retries the non-blocking read for up to 10
+ * attempts one INTERVAL_UPDATE apart (the same startup grace c_init gives
+ * sysfs sensors). If nvspeed never appears it returns and cfan keeps running
+ * with the remaining temperature sources. The call is idempotent (-EBUSY from
+ * an already-open handle is ignored), so init hooks may run more than once.
+ * A bad path is fatal via DIE_GRACEFUL.
  *
  * @pre CFAN_GPU_BFS_PATH is a NUL-terminated path of at most BFS_PATH_MAX bytes.
  *
  * @return void No value is returned on success.
- * @post On success, c_gpu_bfs_reader is ready for bfs_read_weak.
+ * @post On success, c_gpu_bfs_reader is ready for bfs_read_weak_seq.
  * @par Side Effects:
- *   May print diagnostics and terminate the process on an invalid path.
+ *   May sleep up to nine seconds at startup, print diagnostics, and terminate
+ *   the process on an invalid path.
  * @par Threading and Reentrancy:
  *   Startup-only; not thread-safe.
  *
- * @note Called through c_table_fn_init; never blocks.
+ * @note Called through c_table_fn_init; stops waiting when c_sig_caught is set.
  * @anchor spec_c_gpu_bfs_init
  */
 void
 c_gpu_bfs_init(void)
 {
 	int rc = bfs_reader_open(&c_gpu_bfs_reader, CFAN_GPU_BFS_PATH);
+	if (rc == -EBUSY)
+		return; /* already initialised */
 	if (unlikely(rc)) {
 		errno = -rc;
 		DIE_GRACEFUL();
 	}
+	c_gpu_bfs_last_seq = 0;
+	c_gpu_bfs_stale_ticks = 0;
+	unsigned int retry = 10;
+	for (;;) {
+		int64_t value;
+		uint64_t seq;
+		if (bfs_read_weak_seq(&c_gpu_bfs_reader, &value, &seq))
+			return;
+		if (--retry == 0 || c_sig_caught)
+			return;
+		nanosleep(&c_sleeptime, NULL);
+	}
 }
 
 /**
- * @brief c_temp_gpu_bfs_get: read the last GPU temperature from binaryfs.
+ * @brief c_temp_gpu_bfs_get: read the last GPU temperature and heartbeat from binaryfs.
  *
- * Uses bfs_read_weak, which never blocks: it returns the last value published
- * by nvspeed, or false while the counter is unavailable. Values outside the
- * active fan-curve range are rejected so c_speed_get cannot index out of
+ * Uses bfs_read_weak_seq, which never blocks: it returns the last value and
+ * seq published by nvspeed, or false while the counter is unavailable. An
+ * unchanged seq for CFAN_GPU_BFS_STALE_TICKS consecutive calls means nvspeed
+ * stopped or hung, and the source is treated as unavailable. Values outside
+ * the active fan-curve range are rejected so c_speed_get cannot index out of
  * bounds.
  *
  * @pre c_gpu_bfs_init has run.
  *
  * @return unsigned int Temperature in whole degrees C, or (unsigned int)-1
- *   when unavailable or out of range.
- * @post No state mutation beyond the reader's lazy attach/revalidate.
+ *   when unavailable, stale, or out of range.
+ * @post Updates the cached last seq and stale counter; otherwise no state
+ *   mutation beyond the reader's lazy attach/revalidate.
  * @par Side Effects:
  *   May open or mmap the counter on first use; sets errno on failure.
  * @par Threading and Reentrancy:
@@ -138,8 +162,16 @@ unsigned int
 c_temp_gpu_bfs_get(void)
 {
 	int64_t value;
-	if (unlikely(!bfs_read_weak(&c_gpu_bfs_reader, &value)))
+	uint64_t seq;
+	if (unlikely(!bfs_read_weak_seq(&c_gpu_bfs_reader, &value, &seq)))
 		return (unsigned int)-1;
+	if (seq == c_gpu_bfs_last_seq) {
+		if (++c_gpu_bfs_stale_ticks >= CFAN_GPU_BFS_STALE_TICKS)
+			return (unsigned int)-1;
+	} else {
+		c_gpu_bfs_last_seq = seq;
+		c_gpu_bfs_stale_ticks = 0;
+	}
 	if (unlikely(value < 0) || unlikely(value >= (int64_t)LEN(c_table_temptospeed_med)))
 		return (unsigned int)-1;
 	return (unsigned int)value;

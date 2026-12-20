@@ -45,6 +45,7 @@ _SPEC_CHECK_EXEMPT = frozenset({
     "spec_cfan_temp_cpu_globals",
     "spec_config_controls",
     "spec_config_gpu_temp",
+    "spec_config_gpu_temp_stale",
     "spec_config_paths",
     "spec_fn_temp",
     "spec_fn_temp_init",
@@ -91,11 +92,29 @@ def _generate_headers(root: Path) -> None:
                 raise BuildError(f"command failed ({exc.returncode}): {script}") from exc
 
 
+def _write_compdb(root: Path) -> None:
+    """Export ninja's compile database for clangd/LSP."""
+    try:
+        result = subprocess.run(
+            ("ninja", "-f", "build.ninja", "-t", "compdb", "cc", "ccdebug", "cctest"),
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError as exc:
+        raise BuildError("missing executable: ninja") from exc
+    except subprocess.CalledProcessError as exc:
+        raise BuildError(f"command failed ({exc.returncode}): ninja -t compdb") from exc
+    (root / "compile_commands.json").write_text(result.stdout, encoding="utf-8")
+
+
 def _prepare(root: Path) -> None:
     ensure_config_files(root)
     _generate_headers(root)
     normal, legacy = prepare_overlays(root)
     write_build_file(load_config(root), normal, legacy)
+    _write_compdb(root)
 
 
 def _run_ninja(root: Path, targets: Sequence[str]) -> None:

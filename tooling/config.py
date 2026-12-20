@@ -54,7 +54,7 @@ TEST_SOURCES = (
     "table-temp.def.h",
     "cpu.generated.h",
     "table-fans.generated.h",
-    "../binaryfs/binaryfs.h",
+    "lib/binaryfs.h",
     "tests/fake_nvml.h",
 )
 TEST_WRAP_FLAGS = (
