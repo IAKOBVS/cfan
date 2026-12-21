@@ -65,6 +65,23 @@ child_init_fan_fail_no_errno(void)
 	c_init();
 }
 
+static void
+null_first_fan_on_open(const char *path)
+{
+	(void)path;
+	c_table_fans[0] = NULL;
+	wrap_open_hook = NULL;
+}
+
+static void
+child_init_null_fan_entry(void)
+{
+	fixture_reset();
+	wrap_open_hook = null_first_fan_on_open;
+	wrap_nanosleep_mode = 1;
+	c_init();
+}
+
 /* spec_c_init */
 static void
 contract_c_init(void)
@@ -125,5 +142,9 @@ contract_c_init(void)
 		             "temp open failure without errno terminates");
 		EXPECT_ABORT(run_child(child_init_fan_fail_no_errno),
 		             "fan open failure without errno terminates");
+	}
+	{
+		EXPECT_ABORT(run_child(child_init_null_fan_entry),
+		             "null fan table entry terminates");
 	}
 }

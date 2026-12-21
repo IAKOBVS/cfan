@@ -1,3 +1,9 @@
+static void
+child_fanspeed_get_null(void)
+{
+	(void)c_fanspeed_get(NULL);
+}
+
 /* spec_c_fanspeed_get */
 static void
 contract_c_fanspeed_get(void)
@@ -10,5 +16,8 @@ contract_c_fanspeed_get(void)
 	{
 		CHECK(c_fanspeed_get("/tmp/opencode/cfan-fixture/no-such-file") == (unsigned int)-1,
 		      "fanspeed missing file");
+	}
+	{
+		EXPECT_ABORT(run_child(child_fanspeed_get_null), "null filename terminates");
 	}
 }

@@ -1,3 +1,11 @@
+static void
+child_temp_sysfs_max_bad_fd(void)
+{
+	fixture_reset();
+	c_temp_fds[0] = -2;
+	(void)c_temp_sysfs_max_get();
+}
+
 /* spec_c_temp_sysfs_max_get */
 static void
 contract_c_temp_sysfs_max_get(void)
@@ -37,5 +45,9 @@ contract_c_temp_sysfs_max_get(void)
 		for (unsigned int i = 1; i < LEN(c_temp_fds); ++i)
 			c_temp_fds[i] = -1;
 		CHECK(c_temp_sysfs_max_get() == 100, "four-digit millidegree value is parsed");
+	}
+	{
+		EXPECT_ABORT(run_child(child_temp_sysfs_max_bad_fd),
+		             "fd below the sentinel terminates");
 	}
 }

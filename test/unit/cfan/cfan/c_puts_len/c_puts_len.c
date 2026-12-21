@@ -1,3 +1,15 @@
+static void
+child_puts_len_null_filename(void)
+{
+	(void)c_puts_len(NULL, 0, "", 0, 0);
+}
+
+static void
+child_puts_len_null_buf(void)
+{
+	(void)c_puts_len("/tmp/opencode/cfan-fixture/puts-null", O_CREAT | O_TRUNC, NULL, 1, 0644);
+}
+
 /* spec_c_puts_len */
 static void
 contract_c_puts_len(void)
@@ -48,5 +60,17 @@ contract_c_puts_len(void)
 		      "puts len close failure");
 		clear_wrappers();
 		unlink_if_possible(target);
+	}
+	{
+		fixture_reset();
+		const char *target = "/tmp/opencode/cfan-fixture/puts-null-zero";
+		unlink_if_possible(target);
+		CHECK(c_puts_len(target, O_CREAT | O_TRUNC, NULL, 0, 0644) == 0,
+		      "puts len null buffer with zero length");
+		unlink_if_possible(target);
+	}
+	{
+		EXPECT_ABORT(run_child(child_puts_len_null_filename), "null filename terminates");
+		EXPECT_ABORT(run_child(child_puts_len_null_buf), "null buffer with length terminates");
 	}
 }

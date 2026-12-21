@@ -79,6 +79,7 @@ static const char *wrap_open_fail_path;
 static int wrap_open_fail_left;
 static int wrap_open_errno = ENOENT;
 static int wrap_open_log_fd = -1;
+static void (*wrap_open_hook)(const char *path);
 static TEST_UNUSED int child_log_fd = -1;
 static int wrap_signal_fail_at;
 static int wrap_signal_errno = EINVAL;
@@ -153,7 +154,10 @@ __wrap_open(const char *path, int flags, ...)
 			return -1;
 		}
 	}
-	return __real_open(path, flags, mode);
+	int fd = __real_open(path, flags, mode);
+	if (fd != -1 && wrap_open_hook != NULL)
+		wrap_open_hook(path);
+	return fd;
 }
 
 test_sighandler
@@ -324,6 +328,7 @@ clear_wrappers(void)
 	wrap_open_fail_left = 0;
 	wrap_open_errno = ENOENT;
 	wrap_open_log_fd = -1;
+	wrap_open_hook = NULL;
 	wrap_signal_fail_at = 0;
 	wrap_signal_errno = EINVAL;
 	wrap_nanosleep_mode = 0;

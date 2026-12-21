@@ -1,3 +1,9 @@
+static void
+child_temp_fd_get_bad_fd(void)
+{
+	(void)c_temp_fd_get(-2);
+}
+
 /* spec_c_temp_fd_get */
 static void
 contract_c_temp_fd_get(void)
@@ -66,5 +72,8 @@ contract_c_temp_fd_get(void)
 		if (!f) { fail("tmpfile"); return; }
 		if (c_temp_fd_get(fileno(f)) != (unsigned int)-1) fail("empty temp file -> -1");
 		fclose(f);
+	}
+	{
+		EXPECT_ABORT(run_child(child_temp_fd_get_bad_fd), "fd below the sentinel terminates");
 	}
 }

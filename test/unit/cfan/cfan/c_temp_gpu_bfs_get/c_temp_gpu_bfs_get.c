@@ -1,3 +1,11 @@
+static void
+child_temp_gpu_bfs_get_uninitialised(void)
+{
+	fixture_reset();
+	c_gpu_bfs_reader.map.path[0] = '\0';
+	(void)c_temp_gpu_bfs_get();
+}
+
 /* spec_c_temp_gpu_bfs_get */
 static void
 contract_c_temp_gpu_bfs_get(void)
@@ -23,4 +31,6 @@ contract_c_temp_gpu_bfs_get(void)
 	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1, "stale heartbeat rejected");
 	bfs_counter_set(CFAN_GPU_BFS_PATH, 48);
 	CHECK(c_temp_gpu_bfs_get() == 48, "heartbeat recovers on a new write");
+	EXPECT_ABORT(run_child(child_temp_gpu_bfs_get_uninitialised),
+	             "uninitialised GPU reader terminates");
 }

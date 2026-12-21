@@ -24,6 +24,14 @@ set_extra_sources(unsigned int (*fn)(void))
 		c_table_fn_temps[i] = fn;
 }
 
+static void
+child_temp_max_null_source(void)
+{
+	fixture_reset();
+	c_table_fn_temps[0] = NULL;
+	(void)c_temp_max_get();
+}
+
 /* spec_c_temp_max_get */
 static void
 contract_c_temp_max_get(void)
@@ -69,5 +77,9 @@ contract_c_temp_max_get(void)
 		if (LEN(c_table_fn_temps) > 2)
 			c_table_fn_temps[2] = nv_temp_gpu_get_max;
 		CHECK(c_temp_max_get() == 72, "missing binaryfs counter falls back to other sources");
+	}
+	{
+		EXPECT_ABORT(run_child(child_temp_max_null_source),
+		             "null temperature source terminates");
 	}
 }

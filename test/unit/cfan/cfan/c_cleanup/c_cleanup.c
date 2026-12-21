@@ -28,6 +28,31 @@ child_cleanup_enable_fail(void)
 	c_cleanup();
 }
 
+static void
+child_cleanup_bad_fan_fd(void)
+{
+	setup_cleanup_state();
+	c_fan_fds[0] = -2;
+	c_cleanup();
+}
+
+static void
+child_cleanup_late_bad_fan_fd(void)
+{
+	setup_cleanup_state();
+	c_fan_fds[0] = -1;
+	c_fan_fds[1] = -2;
+	c_cleanup();
+}
+
+static void
+child_cleanup_bad_temp_fd(void)
+{
+	setup_cleanup_state();
+	c_temp_fds[0] = -2;
+	c_cleanup();
+}
+
 /* spec_c_cleanup */
 static void
 contract_c_cleanup(void)
@@ -97,5 +122,13 @@ contract_c_cleanup(void)
 		for (unsigned int i = 0; i < LEN(fan_paths); ++i)
 			CHECK(read_file(fan_paths[i], buf, sizeof(buf)) == 3 && !strcmp(buf, "60\n"),
 			      "default speed still written despite enable failure");
+	}
+	{
+		EXPECT_ABORT(run_child(child_cleanup_bad_fan_fd),
+		             "fan fd below the sentinel terminates");
+		EXPECT_ABORT(run_child(child_cleanup_late_bad_fan_fd),
+		             "fan fd below the sentinel after an early break terminates");
+		EXPECT_ABORT(run_child(child_cleanup_bad_temp_fd),
+		             "temp fd below the sentinel terminates");
 	}
 }

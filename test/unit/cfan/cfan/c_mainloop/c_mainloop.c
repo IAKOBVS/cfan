@@ -81,6 +81,23 @@ child_mainloop_speed_write_fail_no_errno(void)
 	c_mainloop();
 }
 
+static void
+child_mainloop_null_curve(void)
+{
+	fixture_reset();
+	temptospeed = NULL;
+	c_mainloop();
+}
+
+static void
+child_mainloop_overspeed(void)
+{
+	fixture_reset();
+	for (unsigned int i = 0; i < LEN(c_table_fans); ++i)
+		write_file(fan_paths[i], "999\n", 4);
+	c_mainloop();
+}
+
 /* spec_c_mainloop */
 static void
 contract_c_mainloop(void)
@@ -132,5 +149,10 @@ contract_c_mainloop(void)
 		             "speed write failure terminates");
 		EXPECT_ABORT(run_child(child_mainloop_speed_write_fail_no_errno),
 		             "speed write failure without errno terminates");
+	}
+	{
+		EXPECT_ABORT(run_child(child_mainloop_null_curve), "null curve terminates");
+		EXPECT_ABORT(run_child(child_mainloop_overspeed),
+		             "fan speed above 255 terminates");
 	}
 }

@@ -1,5 +1,122 @@
 # Changelog
 
+## 2026-12-21 14:25
+
+### Coverage includes integration suites; remaining assert arms audited
+
+- **`tooling/commands.py`**: `coverage` now builds and runs the integration
+  binaries as well as the unit ones (forked children inherit `GCOV_PREFIX`,
+  and `run_child` already uses `exit()` under `CFAN_COVERAGE`). A new
+  `CFAN_COVERAGE_SCOPE` environment variable (`all` default, `unit`,
+  `integration`) allows measuring each suite separately. Exempted the
+  `spec_CFAN_ASSERT` macro anchor like the other macro-only anchors.
+- **`test/include/harness.h`**: added an optional `wrap_open_hook` invoked
+  after a successful wrapped `open()`; reset by `clear_wrappers()`.
+- **`test/unit/cfan/cfan/c_init`**: new child nulls `c_table_fans[0]` through
+  the open hook to cover the fan-table assert arm.
+- **`test/integration/cfan/cfan/integration_init_cleanup`**: new contract for
+  the `c_mode_setup` → `c_init` → `c_cleanup` flow, temp-open retry, and the
+  fatal fan-open path.
+
+Measured with `python3 build.py coverage` (production filters):
+unit 99.0% lines / 93.1% branches, integration 65.1% / 43.8%,
+combined 99.0% / 93.1%. The remaining 29 branches are assert-failure arms
+that are unreachable under the current configuration (curve values are
+`unsigned char`, fd/path invariants are established immediately before each
+check, `c_speeds_set` aborts instead of returning `-1`, and the single temp
+table entry cannot be NULL before `c_paths_sysfs_resolve` dereferences it).
+
+## 2026-12-20 23:25
+
+### Asserts gated on ENABLE_ASSERTS alone; NDEBUG removed
+
+- **`macros.h`**: `CFAN_ASSERT(cond)` now depends only on `ENABLE_ASSERTS`:
+  `#if defined(ENABLE_ASSERTS)` expands to `assert(cond)`, otherwise to
+  `((void)0)`. `NDEBUG` is no longer referenced by the wrapper.
+- **`tooling/config.py`**: Dropped `-DNDEBUG` from release `BASE_CFLAGS`. The
+  default build defines no assert macro, so asserts stay off; nothing replaces
+  it with `-UNDEBUG`.
+- **`tooling/ninja.py`**: `assertcflags` is now `cflags + -DENABLE_ASSERTS`
+  (no `-DNDEBUG` filtering). Only debug and test/coverage/sanitizer compiles
+  use it.
+
+Flag matrix: release `cflags` = no assert macro (asserts off); debug and test
+`assertcflags` = `-DENABLE_ASSERTS` (asserts on).
+
+Verified: preprocess probe expands `CFAN_ASSERT(x > 0)` to `((void)0)` by
+default and to the `__assert_fail` form with `-DENABLE_ASSERTS`; `nm cfan.o`
+and `nm cfan-print.o` have no `__assert_fail`, while `cfan-debug.o` and the cfan
+test objects do; `python3 build.py check` passes 49/49 contracts in 9 groups.
+
+## 2026-12-20 23:06
+
+### Asserts are opt-in for test builds, always off in release
+
+- **`macros.h`**: `CFAN_ASSERT(cond)` now expands to `assert(cond)` only when
+  `ENABLE_ASSERTS` is defined and `NDEBUG` is not; otherwise it expands to
+  `((void)0)` and cond is not evaluated.
+- **`tooling/ninja.py`**: Derives `assertcflags` (release `cflags` without
+  `-DNDEBUG`, plus `-DENABLE_ASSERTS`) and uses it for the debug rule and every
+  test compile. Removed the `-UNDEBUG` flags from the debug command and test
+  `testcppflags`.
+- **`tooling/config.py`**: Release `BASE_CFLAGS` keeps `-DNDEBUG`, so release
+  builds always compile asserts out. Coverage and sanitizer builds use the test
+  rule, so they also get `-DENABLE_ASSERTS`.
+
+Verified: `python3 build.py check` passes 49/49 contracts in 9 groups;
+`build.ninja` has `-DNDEBUG` in `cflags`, `-DENABLE_ASSERTS` in `assertcflags`
+(debug/test), and no `-UNDEBUG`; `nm cfan.o` has no `__assert_fail`, while
+`nm cfan-debug.o` and the cfan test object do.
+
+## 2026-12-20 22:30
+
+### CFAN_ASSERT wrapper replaces bare assert()
+
+- **`macros.h`**: Added `CFAN_ASSERT(cond)` with a Doxygen contract. It expands
+  to `((void)0)` when `NDEBUG` is defined (cond is not evaluated), otherwise
+  evaluates cond exactly once via `assert(cond)`; failure reports
+  file:line:function and the failed expression to stderr, then aborts.
+- **`cfan.c`, `cfan-print.c`, `temp.h`, `step.h`**: Converted all 62 bare
+  `assert()` call sites to `CFAN_ASSERT()` and dropped their direct
+  `<assert.h>` includes (the wrapper owns the include); `cfan-print.c` now
+  includes `macros.h` explicitly.
+- **NDEBUG wiring** (unchanged): release `cflags` define `-DNDEBUG`; the debug
+  rule and every test `testcppflags` append `-UNDEBUG`.
+
+Verified: `python3 build.py check` passes 49/49 contracts in 9 groups with no
+assert firing; `build.ninja` shows `-DNDEBUG` in `cflags` and `-UNDEBUG` for
+debug/tests; `nm cfan.o` has no assert symbols while `nm cfan-debug.o` and the
+test objects reference `__assert_fail`; a probe confirmed debug evaluates cond
+once, release zero times, and a failing condition aborts with
+`file:line: function: Assertion 'expr' failed.`
+
+## 2026-12-20 21:48
+
+### Debug asserts in the hot logic, disabled in release
+
+- **`cfan.c`**: Added assert() checks for preconditions, postconditions, and
+  invariants in `c_temp_sysfs_max_get`, `c_gpu_bfs_init`,
+  `c_temp_gpu_bfs_get`, `c_temp_max_get`, `c_gets_len`, `c_fanspeed_get`,
+  `c_fanspeed_max_get`, `c_puts_len`, `c_speeds_write`, `c_speeds_set`,
+  `c_mode_setup`, `c_cleanup`, `c_init`, `c_fans_enable`, `c_speed_get`,
+  `c_mainloop`, and `c_inits` (fd sentinels, path/callback non-NULL, curve
+  index bounds, 0-255 speed domain, stale-counter state).
+- **`temp.h` / `step.h`**: Assert fd >= -1 and read-length bounds in
+  `c_temp_fd_get`; assert the speed domain, non-NULL output pointer, and
+  filtered temperature sentinel in `c_step_get`.
+- **`tooling/config.py`**: `BASE_CFLAGS` now defines `NDEBUG`, so release
+  objects compile asserts out.
+- **`tooling/ninja.py`**: Test compiles add `-UNDEBUG` to `testcppflags`, and
+  the debug rule appends `-UNDEBUG` after `$cflags`, keeping asserts enabled
+  in test and debug builds.
+- **`cfan-print.c`**: Replaced the side-effecting `assert(close(fd) != -1)`
+  with a real `close()` guarded by `assert(0)`, so release builds still close
+  the descriptor now that asserts compile out.
+
+Verified: `python3 build.py check` passes 49/49 contracts in 9 groups;
+`build.ninja` shows `-DNDEBUG` in `cflags` and `-UNDEBUG` in the debug command
+and every test `testcppflags`.
+
 ## 2026-12-20 16:37
 
 ### Scope gcov artifacts into .coverage/

@@ -52,6 +52,14 @@ child_mode_setup_mkdir_fail(void)
 	c_mode_setup();
 }
 
+static void
+child_mode_setup_null_curve(void)
+{
+	fixture_reset();
+	temptospeed = NULL;
+	c_mode_setup();
+}
+
 /* spec_c_mode_setup */
 static void
 contract_c_mode_setup(void)
@@ -116,5 +124,7 @@ contract_c_mode_setup(void)
 		             "non-medium curve skips curve file and fails chmod");
 		EXPECT_ABORT(run_child(child_mode_setup_mkdir_fail),
 		             "unexpected mkdir failure terminates");
+		EXPECT_ABORT(run_child(child_mode_setup_null_curve),
+		             "null curve terminates");
 	}
 }

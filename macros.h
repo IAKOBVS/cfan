@@ -3,6 +3,7 @@
 
 #	include <stdio.h>
 #	include <errno.h>
+#	include <assert.h>
 
 /**
  * @brief DBG: evaluate x only in DEBUG builds.
@@ -64,6 +65,22 @@
 #	else
 #		define ASSERT_FUNC __func__
 #	endif
+
+/**
+ * @brief CFAN_ASSERT: check a contract condition when asserts are enabled.
+ * @param cond Scalar expression that must be true; must not have side effects.
+ * @pre cond is side-effect free and evaluates to a scalar value.
+ * @note Evaluates cond exactly once. Expands to ((void)0) and does not
+ *   evaluate cond unless ENABLE_ASSERTS is defined; otherwise it evaluates
+ *   cond via assert(cond). On failure it reports file:line:function and the
+ *   failed expression to stderr and aborts.
+ * @anchor spec_CFAN_ASSERT
+ */
+#	if defined(ENABLE_ASSERTS)
+#		define CFAN_ASSERT(cond) assert(cond)
+#	else
+#		define CFAN_ASSERT(cond) ((void)0)
+#	endif /* ENABLE_ASSERTS */
 
 /**
  * @brief DIE: report errno/location, clean up, and terminate the process.

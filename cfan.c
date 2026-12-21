@@ -3,7 +3,6 @@
 
 #include <stdlib.h>
 #include <unistd.h>
-#include <assert.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdint.h>
@@ -71,9 +70,11 @@ const unsigned char *temptospeed = FAN_CURVE_DEFAULT;
 unsigned int
 c_temp_sysfs_max_get(void)
 {
+	CFAN_ASSERT(LEN(c_temp_fds) == LEN(c_table_temps));
 	unsigned int max = 0;
 	unsigned int valid = 0;
 	for (unsigned int i = 0, curr; i < LEN(c_table_temps); ++i) {
+		CFAN_ASSERT(c_temp_fds[i] >= -1);
 		curr = c_temp_fd_get(c_temp_fds[i]);
 		if (unlikely(curr == (unsigned int)-1)) {
 			DBG(fprintf(stderr, "%s:%d:%s: failed to get temperature from %s.\n", __FILE__, __LINE__, ASSERT_FUNC, c_table_temps[i]));
@@ -113,6 +114,7 @@ c_temp_sysfs_max_get(void)
 void
 c_gpu_bfs_init(void)
 {
+	CFAN_ASSERT(strlen(CFAN_GPU_BFS_PATH) < BFS_PATH_MAX);
 	int rc = bfs_reader_open(&c_gpu_bfs_reader, CFAN_GPU_BFS_PATH);
 	if (rc == -EBUSY)
 		return; /* already initialised */
@@ -120,6 +122,7 @@ c_gpu_bfs_init(void)
 		errno = -rc;
 		DIE_GRACEFUL();
 	}
+	CFAN_ASSERT(c_gpu_bfs_reader.map.path[0] != '\0');
 	c_gpu_bfs_last_seq = 0;
 	c_gpu_bfs_stale_ticks = 0;
 	unsigned int retry = 10;
@@ -161,19 +164,26 @@ c_gpu_bfs_init(void)
 unsigned int
 c_temp_gpu_bfs_get(void)
 {
+	/* c_gpu_bfs_init records the path before any read is attempted. */
+	CFAN_ASSERT(c_gpu_bfs_reader.map.path[0] != '\0');
 	int64_t value;
 	uint64_t seq;
 	if (unlikely(!bfs_read_weak_seq(&c_gpu_bfs_reader, &value, &seq)))
 		return (unsigned int)-1;
 	if (seq == c_gpu_bfs_last_seq) {
-		if (++c_gpu_bfs_stale_ticks >= CFAN_GPU_BFS_STALE_TICKS)
+		if (++c_gpu_bfs_stale_ticks >= CFAN_GPU_BFS_STALE_TICKS) {
+			CFAN_ASSERT(c_gpu_bfs_stale_ticks >= CFAN_GPU_BFS_STALE_TICKS);
 			return (unsigned int)-1;
+		}
 	} else {
 		c_gpu_bfs_last_seq = seq;
 		c_gpu_bfs_stale_ticks = 0;
 	}
-	if (unlikely(value < 0) || unlikely(value >= (int64_t)LEN(c_table_temptospeed_med)))
+	if (unlikely(value < 0) || unlikely(value >= (int64_t)LEN(c_table_temptospeed_med))) {
 		return (unsigned int)-1;
+	}
+	CFAN_ASSERT(seq == c_gpu_bfs_last_seq);
+	CFAN_ASSERT(value >= 0 && value < (int64_t)LEN(c_table_temptospeed_med));
 	return (unsigned int)value;
 }
 #endif /* CFAN_TEMP_GPU_BFS */
@@ -199,10 +209,12 @@ c_temp_gpu_bfs_get(void)
 static ATTR_INLINE unsigned int
 c_temp_max_get(void)
 {
+	CFAN_ASSERT(LEN(c_table_fn_temps) > 0);
 	unsigned int curr;
 	unsigned int max = 0;
 	unsigned int valid = 0;
 	for (unsigned int i = 0; i < LEN(c_table_fn_temps); ++i) {
+		CFAN_ASSERT(c_table_fn_temps[i] != NULL);
 		curr = c_table_fn_temps[i]();
 		if (unlikely(curr == (unsigned int)-1))
 			continue;
@@ -212,6 +224,7 @@ c_temp_max_get(void)
 	}
 	if (unlikely(valid == 0))
 		return (unsigned int)-1;
+	CFAN_ASSERT(max != (unsigned int)-1);
 	DBG(fprintf(stderr, "%s:%d:%s: getting max temperature: %d.\n", __FILE__, __LINE__, ASSERT_FUNC, max));
 	return max;
 }
@@ -240,6 +253,11 @@ c_temp_max_get(void)
 static int
 c_gets_len(const char *filename, char *dst, unsigned int *dst_len)
 {
+	CFAN_ASSERT(filename != NULL);
+	CFAN_ASSERT(dst != NULL);
+	CFAN_ASSERT(dst_len != NULL);
+	/* c_read_line requires a non-empty destination buffer. */
+	CFAN_ASSERT(*dst_len > 0);
 	int fd = open(filename, O_RDONLY);
 	if (unlikely(fd == -1))
 		return -1;
@@ -275,6 +293,7 @@ c_gets_len(const char *filename, char *dst, unsigned int *dst_len)
 static unsigned int
 c_fanspeed_get(const char *filename)
 {
+	CFAN_ASSERT(filename != NULL);
 	char fanspeed[8];
 	unsigned int fanspeed_len = sizeof(fanspeed);
 	if (unlikely(c_gets_len(filename, fanspeed, &fanspeed_len)) == -1)
@@ -302,9 +321,11 @@ c_fanspeed_get(const char *filename)
 static unsigned int
 c_fanspeed_max_get(void)
 {
+	CFAN_ASSERT(LEN(c_table_fans) > 0);
 	unsigned int max = 0;
 	unsigned int curr;
 	for (unsigned int i = 0; i < LEN(c_table_fans); ++i) {
+		CFAN_ASSERT(c_table_fans[i] != NULL);
 		curr = c_fanspeed_get(c_table_fans[i]);
 		if (unlikely(curr == (unsigned int)-1))
 			DIE_GRACEFUL();
@@ -341,6 +362,8 @@ c_fanspeed_max_get(void)
 static int
 c_puts_len(const char *filename, int oflag, const char *buf, unsigned int len, mode_t mode)
 {
+	CFAN_ASSERT(filename != NULL);
+	CFAN_ASSERT(buf != NULL || len == 0);
 	int fd = open(filename, O_WRONLY | oflag, mode);
 	if (unlikely(fd == -1))
 		return -1;
@@ -396,12 +419,15 @@ static ATTR_INLINE int
 c_speeds_write(unsigned int speed)
 {
 	/* speed: 0-255 */
+	CFAN_ASSERT(speed <= 255);
 	char speeds[4];
 	/* Convert speed to a string to pass to sysfs. */
 	unsigned int speeds_len = c_utoa_le3_p(speed, speeds) - speeds;
+	CFAN_ASSERT(speeds_len >= 1 && speeds_len <= 3);
 	speeds[speeds_len] = '\n';
 	++speeds_len;
 	for (unsigned int i = 0; i < LEN(c_table_fans); ++i) {
+		CFAN_ASSERT(c_fan_fds[i] >= -1);
 		DBG(fprintf(stderr, "%s:%d:%s: setting speed: %s to fan %s.\n", __FILE__, __LINE__, ASSERT_FUNC, speeds, c_table_fans[i]));
 		if (unlikely(c_pwrite_full(c_fan_fds[i], speeds, speeds_len, 0) != (ssize_t)speeds_len))
 			return -1;
@@ -430,6 +456,7 @@ c_speeds_write(unsigned int speed)
 static ATTR_INLINE int
 c_speeds_set(unsigned int speed)
 {
+	CFAN_ASSERT(speed <= 255);
 #ifdef DEBUG
 	/* speed: 0-255 */
 	char speeds[4];
@@ -464,8 +491,9 @@ c_speeds_set(unsigned int speed)
 static void
 c_mode_setup()
 {
+	CFAN_ASSERT(temptospeed != NULL);
 	if (mkdir(CFAN_PATH, 0777) != 0)
-		assert(errno == EEXIST);
+		CFAN_ASSERT(errno == EEXIST);
 	if (unlikely(c_puts_len(CFAN_PATH "/" CFAN_FILE_LOCK, O_CREAT | O_EXCL, "", 0, S_IRUSR | S_IWUSR) == -1)) {
 		fprintf(stderr, "cfan: another instance is already running.\n");
 		exit(EXIT_FAILURE);
@@ -535,21 +563,29 @@ c_mode_cleanup()
 static void
 c_cleanup(void)
 {
+	CFAN_ASSERT(LEN(c_fan_fds) == LEN(c_table_fans));
+	CFAN_ASSERT(LEN(c_temp_fds) == LEN(c_table_temps));
 	/* Set safe speed before restoring auto mode to avoid fan spike. */
 	int fans_ok = 1;
-	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i)
+	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i) {
+		CFAN_ASSERT(c_fan_fds[i] >= -1);
 		if (c_fan_fds[i] == -1) { fans_ok = 0; break; }
+	}
 	if (fans_ok)
 		(void)c_speeds_write(FANSPEED_DEFAULT);
 	for (unsigned int i = 0; i < LEN(c_table_fans_enable); ++i)
 		/* Restore mode to auto, best effort. */
 		(void)c_putchar(c_table_fans_enable[i], 0, PWM_ENABLE_AUTO);
-	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i)
+	for (unsigned int i = 0; i < LEN(c_fan_fds); ++i) {
+		CFAN_ASSERT(c_fan_fds[i] >= -1);
 		if (c_fan_fds[i] != -1)
 			close(c_fan_fds[i]);
-	for (unsigned int i = 0; i < LEN(c_temp_fds); ++i)
+	}
+	for (unsigned int i = 0; i < LEN(c_temp_fds); ++i) {
+		CFAN_ASSERT(c_temp_fds[i] >= -1);
 		if (c_temp_fds[i] != -1)
 			close(c_temp_fds[i]);
+	}
 #if CFAN_TEMP_GPU_BFS
 	bfs_reader_close(&c_gpu_bfs_reader);
 #endif
@@ -705,9 +741,11 @@ c_paths_sysfs_resolve(void)
 static void
 c_fans_enable(void)
 {
-	for (unsigned int i = 0; i < LEN(c_table_fans_enable); ++i)
+	for (unsigned int i = 0; i < LEN(c_table_fans_enable); ++i) {
+		CFAN_ASSERT(c_table_fans_enable[i] != NULL);
 		if (unlikely(c_putchar(c_table_fans_enable[i], 0, PWM_ENABLE_MANUAL)))
 			DIE_GRACEFUL();
+	}
 }
 
 /**
@@ -730,23 +768,30 @@ c_fans_enable(void)
 void
 c_init(void)
 {
+	CFAN_ASSERT(LEN(c_temp_fds) == LEN(c_table_temps));
+	CFAN_ASSERT(LEN(c_fan_fds) == LEN(c_table_fans));
 	c_paths_sysfs_resolve();
 	memset(c_temp_fds, -1, sizeof(c_temp_fds));
 	memset(c_fan_fds, -1, sizeof(c_fan_fds));
 	for (unsigned int i = 0; i < LEN(c_table_temps); ++i) {
+		CFAN_ASSERT(c_table_temps[i] != NULL);
 		unsigned int retry = 10;
 		for (;;) {
 			if (likely((c_temp_fds[i] = open(c_table_temps[i], O_RDONLY)) != -1))
 				break;
 			if (--retry == 0)
 				DIE_GRACEFUL();
+			CFAN_ASSERT(retry > 0);
 			nanosleep(&c_sleeptime, NULL);
 		}
+		CFAN_ASSERT(c_temp_fds[i] >= 0);
 	}
 	for (unsigned int i = 0; i < LEN(c_table_fans); ++i) {
+		CFAN_ASSERT(c_table_fans[i] != NULL);
 		c_fan_fds[i] = open(c_table_fans[i], O_WRONLY);
 		if (unlikely(c_fan_fds[i] == -1))
 			DIE_GRACEFUL();
+		CFAN_ASSERT(c_fan_fds[i] >= 0);
 	}
 	c_fans_enable();
 }
@@ -773,9 +818,12 @@ c_init(void)
 static ATTR_INLINE unsigned int
 c_speed_get(unsigned int temp)
 {
+	CFAN_ASSERT(temptospeed != NULL);
+	CFAN_ASSERT(LEN(c_table_temptospeed_med) > 0);
 	/* Clamp malformed sensor values to the last configured curve entry. */
 	if (unlikely(temp >= LEN(c_table_temptospeed_med)))
 		temp = LEN(c_table_temptospeed_med) - 1;
+	CFAN_ASSERT(temp < LEN(c_table_temptospeed_med));
 	const unsigned int next_speed = temptospeed[temp];
 	DBG(fprintf(stderr, "%s:%d:%s: geting curr_speed: %d.\n", __FILE__, __LINE__, ASSERT_FUNC, next_speed));
 	/* Avoid updating if curr_speed has not changed. */
@@ -803,12 +851,15 @@ c_speed_get(unsigned int temp)
 static void
 c_mainloop(void)
 {
+	CFAN_ASSERT(temptospeed != NULL);
+	CFAN_ASSERT(LEN(c_table_temptospeed_med) > 0);
 	/* Avoid underflow. */
 	if (unlikely(STEPDOWN_MAX > temptospeed[0])) {
 		fprintf(stderr, "%s:%d:%s: STEPDOWN_MAX (%d) must not be greater than the minimum fan curr_speed (%d).\n", __FILE__, __LINE__, ASSERT_FUNC, STEPDOWN_MAX, temptospeed[0]);
 		DIE_GRACEFUL();
 	}
 	unsigned int last_speed = c_fanspeed_max_get();
+	CFAN_ASSERT(last_speed <= 255);
 	unsigned int curr_speed;
 	unsigned int temp;
 	unsigned int hot_secs = 0;
@@ -817,11 +868,14 @@ c_mainloop(void)
 		if (unlikely(temp == (unsigned int)-1))
 			DIE_GRACEFUL();
 		curr_speed = c_speed_get(temp);
+		CFAN_ASSERT(curr_speed <= 255);
 		/* Avoid updating when not necessary. */
 		if (curr_speed == last_speed)
 			goto sleep;
 		/* Get next step. */
 		hot_secs = c_step_get(&curr_speed, last_speed, temp, hot_secs);
+		CFAN_ASSERT(curr_speed <= 255);
+		CFAN_ASSERT(hot_secs <= SPIKE_MAX + 1);
 		last_speed = curr_speed;
 		if (unlikely(c_speeds_set(curr_speed) == -1))
 			DIE_GRACEFUL();
@@ -850,8 +904,10 @@ sleep:
 static void
 c_inits(void)
 {
-	for (unsigned int i = 0; i < LEN(c_table_fn_init); ++i)
+	for (unsigned int i = 0; i < LEN(c_table_fn_init); ++i) {
+		CFAN_ASSERT(c_table_fn_init[i] != NULL);
 		c_table_fn_init[i]();
+	}
 }
 
 /* clang-format off */

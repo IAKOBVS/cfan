@@ -32,11 +32,13 @@ def write_build_file(
 
     required = _flags(config.required_headers)
     launcher = f"{config.ccache} " if config.ccache else ""
+    # Asserts are opt-in: only debug/test builds define ENABLE_ASSERTS.
+    assert_cflags = _flags(config.cflags + ("-DENABLE_ASSERTS",))
     compile_cmd = f"{launcher}$cc $cflags $cppflags -MMD -MF $out.d -c $in -o $out"
     compile_debug_cmd = (
-        f"{launcher}$cc $debugflags $cflags $cppflags -MMD -MF $out.d -c $in -o $out"
+        f"{launcher}$cc $debugflags $assertcflags $cppflags -MMD -MF $out.d -c $in -o $out"
     )
-    compile_test_cmd = f"{launcher}$cc $cflags $testcppflags -MMD -MF $out.d -c $in -o $out"
+    compile_test_cmd = f"{launcher}$cc $assertcflags $testcppflags -MMD -MF $out.d -c $in -o $out"
     link_cmd = "$cc -o $out $in $cflags $ldflags"
     test_ldflags = f"{_flags(config.ldflags)} {_flags(config.wrap_flags)}".strip()
     include_dir = config.root / "test/include"
@@ -48,6 +50,7 @@ def write_build_file(
         f"ccache = {config.ccache or ''}",
         f"profile = {config.profile}",
         f"cflags = {_flags(config.cflags)}",
+        f"assertcflags = {assert_cflags}",
         f"debugflags = {_flags(config.debugflags)}",
         f"cppflags = {_flags(config.cppflags)}",
         f"ldflags = {_flags(config.ldflags)}",

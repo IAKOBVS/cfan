@@ -15,6 +15,14 @@ child_fanspeed_max_empty(void)
 	(void)c_fanspeed_max_get();
 }
 
+static void
+child_fanspeed_max_null(void)
+{
+	fixture_reset();
+	c_table_fans[0] = NULL;
+	(void)c_fanspeed_max_get();
+}
+
 /* spec_c_fanspeed_max_get */
 static void
 contract_c_fanspeed_max_get(void)
@@ -31,5 +39,6 @@ contract_c_fanspeed_max_get(void)
 	{
 		EXPECT_ABORT(run_child(child_fanspeed_max_fail), "fanspeed max read failure terminates");
 		EXPECT_ABORT(run_child(child_fanspeed_max_empty), "fanspeed max empty file terminates");
+		EXPECT_ABORT(run_child(child_fanspeed_max_null), "null fan path terminates");
 	}
 }

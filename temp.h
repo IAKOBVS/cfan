@@ -27,14 +27,19 @@
 static unsigned int
 c_temp_fd_get(int fd)
 {
+	/* -1 is tolerated: c_read_line_at reports it as a read failure. */
+	CFAN_ASSERT(fd >= -1);
 	char buf[S_LEN("100") + S_LEN("000") + S_LEN("\n")];
 	ssize_t read_sz = c_read_line_at(fd, buf, sizeof(buf), 0);
 	if (unlikely(read_sz == -1))
 		return (unsigned int)-1;
+	CFAN_ASSERT(read_sz <= (ssize_t)sizeof(buf) - 1);
 	/* Need at least one digit before the three millidegree zeros. */
 	if (unlikely(read_sz <= (ssize_t)S_LEN("000")))
 		return (unsigned int)-1;
 	read_sz -= (ssize_t)S_LEN("000");
+	CFAN_ASSERT(read_sz >= 1);
+	CFAN_ASSERT((size_t)read_sz < sizeof(buf));
 	buf[read_sz] = '\0';
 	return c_atou_le3(buf, (int)read_sz);
 }

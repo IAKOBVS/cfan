@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import tempfile
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -21,6 +24,7 @@ _SPEC_TOKEN = re.compile(r"\bspec_[A-Za-z0-9_]+\b")
 _SPEC_CHECK_EXEMPT = frozenset({
     "spec_ASSERT_FUNC",
     "spec_ATTR_INLINE",
+    "spec_CFAN_ASSERT",
     "spec_ATTR_INLINE_",
     "spec_DBG",
     "spec_DIE",
@@ -74,6 +78,13 @@ _COVERAGE_FILTERS = (
 )
 # Flags that are incompatible with accurate gcov line/branch mapping.
 _COVERAGE_DROPPED_CFLAGS = frozenset({"-O2", "-march=native", "-flto", "-fanalyzer"})
+# Production sources bounded for static analysis.
+_SAFETY_SOURCES = ("cfan.c", "cfan-print.c", "curve.c")
+# GCC-only flags the clang frontend behind clang-tidy rejects outright.
+_CLANG_TIDY_DROPPED_ARGS = frozenset({"-fanalyzer"})
+# Flags that are incompatible with ASan/UBSan instrumentation.
+_SANITIZER_DROPPED_CFLAGS = frozenset({"-O2", "-march=native", "-flto", "-fanalyzer"})
+_SANITIZER_CFLAGS = ("-O1", "-g", "-fno-omit-frame-pointer", "-fsanitize=address,undefined")
 # Hidden directory holding every gcov artifact (*.gcno, *.gcda, objects, binaries).
 COVERAGE_DIR = Path(".coverage")
 
@@ -179,6 +190,45 @@ def check_legacy(root: Path) -> None:
         _run((str(binary),), root)
 
 
+def _clang_tidy_database(root: Path, destination: Path) -> None:
+    """Copy compile_commands.json, dropping flags clang-tidy's clang rejects."""
+    entries = json.loads((root / "compile_commands.json").read_text(encoding="utf-8"))
+    filtered = []
+    for entry in entries:
+        entry = dict(entry)
+        if "arguments" in entry:
+            entry["arguments"] = [
+                arg for arg in entry["arguments"] if arg not in _CLANG_TIDY_DROPPED_ARGS
+            ]
+        if "command" in entry:
+            entry["command"] = " ".join(
+                arg
+                for arg in shlex.split(entry["command"])
+                if arg not in _CLANG_TIDY_DROPPED_ARGS
+            )
+        filtered.append(entry)
+    (destination / "compile_commands.json").write_text(
+        json.dumps(filtered), encoding="utf-8"
+    )
+
+
+def safety(root: Path) -> None:
+    _prepare(root)
+    with tempfile.TemporaryDirectory(prefix="cfan-safety-") as tmp:
+        database = Path(tmp)
+        _clang_tidy_database(root, database)
+        _run(
+            [
+                "clang-tidy",
+                "-p",
+                str(database),
+                "--checks=-*,clang-analyzer-*",
+                *_SAFETY_SOURCES,
+            ],
+            root,
+        )
+
+
 def _coverage_config(root: Path) -> BuildConfig:
     config = load_config(root)
     # -fno-inline (plus the macros.h overlay rewrite) keeps each helper as one
@@ -196,6 +246,25 @@ def _unit_binaries() -> tuple[str, ...]:
         for group in TEST_GROUPS
         if group.path.parts[:2] == ("test", "unit")
     )
+
+
+def _integration_binaries() -> tuple[str, ...]:
+    return tuple(
+        f"cfan-test-{group.key}"
+        for group in TEST_GROUPS
+        if group.path.parts[:2] == ("test", "integration")
+    )
+
+
+def _coverage_binaries() -> tuple[str, ...]:
+    # CFAN_COVERAGE_SCOPE allows measuring unit and integration separately;
+    # the default covers both suites.
+    scope = os.environ.get("CFAN_COVERAGE_SCOPE", "all").strip().lower() or "all"
+    if scope == "unit":
+        return _unit_binaries()
+    if scope == "integration":
+        return _integration_binaries()
+    return _unit_binaries() + _integration_binaries()
 
 
 def _run_gcovr(root: Path) -> None:
@@ -230,7 +299,7 @@ def coverage(root: Path) -> None:
     coverage_dir.mkdir(exist_ok=True)
     normal, legacy = prepare_overlays(root, coverage=True)
     write_build_file(_coverage_config(root), normal, legacy, outdir=COVERAGE_DIR)
-    targets = tuple(f"{COVERAGE_DIR}/{target}" for target in _unit_binaries())
+    targets = tuple(f"{COVERAGE_DIR}/{target}" for target in _coverage_binaries())
     try:
         _run_ninja(root, targets)
         # Reset counters and sweep leftovers from older in-tree coverage runs.
@@ -240,6 +309,38 @@ def coverage(root: Path) -> None:
         for target in targets:
             _run((str(root / target),), root, env=env)
         _run_gcovr(root)
+    finally:
+        # Leave the tree configured for normal builds again.
+        _prepare(root)
+
+
+def _sanitizer_config(root: Path) -> BuildConfig:
+    config = load_config(root)
+    cflags = tuple(
+        flag for flag in config.cflags if flag not in _SANITIZER_DROPPED_CFLAGS
+    ) + _SANITIZER_CFLAGS
+    return replace(config, cflags=cflags)
+
+
+def asan_ubsan(root: Path) -> None:
+    ensure_config_files(root)
+    _generate_headers(root)
+    normal, legacy = prepare_overlays(root)
+    write_build_file(_sanitizer_config(root), normal, legacy)
+    targets = tuple(f".test/{name}" for name in _unit_binaries())
+    try:
+        _run_ninja(root, targets)
+        env = dict(os.environ)
+        env.setdefault("ASAN_OPTIONS", "detect_leaks=1")
+        env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1:halt_on_error=1")
+        failures: list[str] = []
+        for target in targets:
+            try:
+                _run((str(root / target),), root, env=env)
+            except BuildError:
+                failures.append(target)
+        if failures:
+            raise BuildError("sanitizer failures: " + ", ".join(failures))
     finally:
         # Leave the tree configured for normal builds again.
         _prepare(root)
@@ -442,6 +543,8 @@ COMMANDS: dict[str, Callable[[Path], None]] = {
     "test": test,
     "check": check,
     "check-legacy-nvml": check_legacy,
+    "safety": safety,
+    "asan-ubsan": asan_ubsan,
     "coverage": coverage,
     "clean": clean,
     "distclean": distclean,

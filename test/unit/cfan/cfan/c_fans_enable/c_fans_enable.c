@@ -15,6 +15,14 @@ child_fans_enable_fail_no_errno(void)
 	c_fans_enable();
 }
 
+static void
+child_fans_enable_null(void)
+{
+	fixture_reset();
+	c_table_fans_enable[0] = NULL;
+	c_fans_enable();
+}
+
 /* spec_c_fans_enable */
 static void
 contract_c_fans_enable(void)
@@ -35,5 +43,8 @@ contract_c_fans_enable(void)
 	{
 		int status = run_child(child_fans_enable_fail_no_errno);
 		CHECK(WIFSIGNALED(status), "fan enable failure without errno terminates process");
+	}
+	{
+		EXPECT_ABORT(run_child(child_fans_enable_null), "null enable path terminates");
 	}
 }

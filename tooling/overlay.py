@@ -45,6 +45,10 @@ def _rewrite(name: str, text: str, legacy: bool, coverage: bool = False) -> str:
                 "static const fn_temp c_table_fn_temps[]",
                 "static fn_temp c_table_fn_temps[]",
             )
+            line = line.replace(
+                "static const fn_temp_init c_table_fn_init[]",
+                "static fn_temp_init c_table_fn_init[]",
+            )
         rewritten.append(line)
     return "".join(rewritten)
 

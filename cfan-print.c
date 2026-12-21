@@ -1,9 +1,9 @@
 #include "config.h"
+#include "macros.h"
 #include "util.h"
 #include <stdio.h>
 #include <fcntl.h>
 #include <unistd.h>
-#include <assert.h>
 #include <string.h>
 
 /**
@@ -98,7 +98,7 @@ print_table(const unsigned char *table)
  * @return const unsigned char * Pointer to selected static curve table.
  * @post Returns valid curve table pointer or aborts on read/close failure.
  * @par Side Effects:
- *   Reads filesystem; may assert/abort on failures.
+ *   Reads filesystem; may abort on contract failures.
  * @par Threading and Reentrancy:
  *   Reentrant aside from filesystem/global errno; returns static pointer.
  *
@@ -108,12 +108,13 @@ print_table(const unsigned char *table)
 const unsigned char *find_curve()
 {
 	int fd = open(CFAN_PATH "/" CFAN_FILE_CURVE, O_RDONLY);
-	assert(fd != -1);
+	CFAN_ASSERT(fd != -1);
 	char curve[4096] = "";
 	ssize_t read_sz = c_read_line(fd, curve, sizeof(curve));
 	if (unlikely(read_sz == -1))
-		assert(0);
-	assert(close(fd) != -1);
+		CFAN_ASSERT(0);
+	if (unlikely(close(fd) == -1))
+		CFAN_ASSERT(0);
 	const unsigned char *table = FAN_CURVE_DEFAULT;
 	if (!strcmp(curve, "medium"))
 		table = FAN_CURVE_MEDIUM;

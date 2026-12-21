@@ -27,6 +27,26 @@ child_speeds_set_pwrite_zero(void)
 	(void)c_speeds_set(10);
 }
 
+static void
+child_speeds_write_bad_speed(void)
+{
+	(void)c_speeds_write(256);
+}
+
+static void
+child_speeds_write_bad_fd(void)
+{
+	fixture_reset();
+	c_fan_fds[0] = -2;
+	(void)c_speeds_write(10);
+}
+
+static void
+child_speeds_set_bad_speed(void)
+{
+	(void)c_speeds_set(256);
+}
+
 /* spec_c_speeds_set */
 static void
 contract_c_speeds_set(void)
@@ -69,5 +89,13 @@ contract_c_speeds_set(void)
 		             "pwrite error terminates");
 		EXPECT_ABORT(run_child(child_speeds_set_pwrite_zero),
 		             "pwrite returning zero without errno terminates");
+	}
+	{
+		EXPECT_ABORT(run_child(child_speeds_write_bad_speed),
+		             "speeds write above 255 terminates");
+		EXPECT_ABORT(run_child(child_speeds_write_bad_fd),
+		             "speeds write with fd below the sentinel terminates");
+		EXPECT_ABORT(run_child(child_speeds_set_bad_speed),
+		             "speeds set above 255 terminates");
 	}
 }

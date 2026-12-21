@@ -37,6 +37,11 @@
 static ATTR_INLINE unsigned int
 c_step_get(unsigned int *curr_speed, unsigned int last_speed, unsigned int temp, unsigned int hot_secs)
 {
+	CFAN_ASSERT(curr_speed != NULL);
+	CFAN_ASSERT(*curr_speed <= 255);
+	CFAN_ASSERT(last_speed <= 255);
+	/* The all-sensors-failed sentinel is filtered before ramping. */
+	CFAN_ASSERT(temp != (unsigned int)-1);
 	unsigned int hot = 0;
 	if (*curr_speed > last_speed) {
 		/* Ramp up slower for short spikes.
@@ -52,6 +57,9 @@ c_step_get(unsigned int *curr_speed, unsigned int last_speed, unsigned int temp,
 		/* Always ramp down slower. */
 		*curr_speed = MAX(*curr_speed, last_speed - STEPDOWN_MAX);
 	}
+	CFAN_ASSERT(*curr_speed <= 255);
+	/* hot is either reset or advanced by exactly one spike sample. */
+	CFAN_ASSERT(hot == 0 || hot == hot_secs + 1);
 	DBG(fprintf(stderr, "%s:%d:%s: getting step: %d.\n", __FILE__, __LINE__, ASSERT_FUNC, *curr_speed));
 	return hot;
 }
