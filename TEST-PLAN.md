@@ -6,7 +6,7 @@
 > contracts: `c_gpu_bfs_init` (path setup through `c_table_fn_init`) and
 > `c_temp_gpu_bfs_get` (missing counter → `-1`; 45 → 45; negative → `-1`;
 > out-of-curve → `-1`; last index 119 → 119). The legacy text file source
-> remains selectable with `CFAN_TEMP_GPU_BFS 0`. Suite: 49 contracts in 9
+> remains selectable with `CFAN_TEMP_GPU_BFS 0`. Suite: 50 contracts in 9
 > groups (`check` and `check-legacy-nvml`).
 
 Scope: test files/harnesses, comments/Doxygen, docs, and minimal `Makefile`

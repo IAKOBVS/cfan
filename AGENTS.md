@@ -48,7 +48,7 @@ sudo make install # strips, installs to /usr/local/bin
 
 ## Testing & linting
 
-- Unit tests: `make test` (builds) / `make check` (build + run, currently 47/47 contracts across 9 groups). `make check-legacy-nvml` reruns the suite with the legacy NVML temperature API. See `TEST-PLAN.md` for the per-function inventory.
+- Unit tests: `make test` (builds) / `make check` (build + run, currently 50/50 contracts across 9 groups). `make check-legacy-nvml` reruns the suite with the legacy NVML temperature API. See `TEST-PLAN.md` for the per-function inventory.
 - The Makefile compiles with `-fanalyzer -Warray-bounds -Wnull-dereference -Wformat -Wunused -Wwrite-strings`. These serve as the linting step.
 - No formatter config (no `.clang-format`). Keep style consistent with existing files.
 

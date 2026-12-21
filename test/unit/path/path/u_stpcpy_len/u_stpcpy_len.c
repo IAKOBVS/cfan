@@ -13,4 +13,11 @@ contract_u_stpcpy_len(void)
 		char *end = u_stpcpy_len(dst, "abc", 0);
 		CHECK(end == dst && dst[0] == '\0', "u_stpcpy_len zero length writes NUL");
 	}
+	{
+		char dst[8];
+		memset(dst, 'x', sizeof dst);
+		char *end = u_stpcpy_len(dst, "ab\0cd", 5);
+		CHECK(end == dst + 5 && !memcmp(dst, "ab\0cd", 5) && dst[5] == '\0',
+		      "u_stpcpy_len copies embedded NUL and terminates at dst+n");
+	}
 }

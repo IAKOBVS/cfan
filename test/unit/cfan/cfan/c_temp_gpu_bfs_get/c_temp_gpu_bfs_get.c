@@ -11,6 +11,23 @@ static void
 contract_c_temp_gpu_bfs_get(void)
 {
 	fixture_reset();
+	/* A full-size counter with a bad magic is rejected, not misread. */
+	bfs_counter_set(CFAN_GPU_BFS_PATH, 45);
+	{
+		int fd = open(CFAN_GPU_BFS_PATH, O_WRONLY);
+		uint64_t bad_magic = 0;
+		CHECK(fd != -1, "corrupt fixture open");
+		if (fd != -1) {
+			CHECK(pwrite(fd, &bad_magic, sizeof bad_magic, 0) ==
+			      (ssize_t)sizeof bad_magic, "corrupt fixture write");
+			close(fd);
+		}
+	}
+	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1, "bad magic counter rejected");
+	/* A truncated counter (wrong size) is rejected as well. */
+	CHECK(truncate(CFAN_GPU_BFS_PATH, 3) == 0, "truncate fixture");
+	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1, "truncated counter rejected");
+	(void)unlink(CFAN_GPU_BFS_PATH);
 	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1,
 	      "missing counter is a non-blocking failure");
 	bfs_counter_set(CFAN_GPU_BFS_PATH, 45);

@@ -71,6 +71,7 @@ _COVERAGE_FILTERS = (
     r".*/cfan\.c$",
     r".*/cfan-print\.c$",
     r".*/curve\.c$",
+    r".*/gpu-nvidia\.h$",
     r".*/path\.h$",
     r".*/step\.h$",
     r".*/temp\.h$",

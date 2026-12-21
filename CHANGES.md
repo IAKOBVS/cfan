@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-21 23:57
+
+### Coverage filter for gpu-nvidia.h; BFS-corruption and embedded-NUL contracts
+
+- **`tooling/commands.py`**: added `gpu-nvidia.h` to `_COVERAGE_FILTERS` so
+  `coverage` reports it.
+- **`test/unit/cfan/cfan/c_temp_gpu_bfs_get`**: a full-size counter with a
+  corrupted magic and a truncated counter both make `c_temp_gpu_bfs_get`
+  return `(unsigned int)-1`; the missing-counter case still does too.
+- **`test/unit/path/path/u_stpcpy_len`**: an embedded NUL copies all `n`
+  bytes and terminates at `dst+n`.
+- **`AGENTS.md`**: contract count corrected from 47 to 50.
+- `python3 build.py check` passes: 50/50 contracts in 9 groups.
+
+## 2026-12-21 23:40
+
+### Standalone reproductions for improvement-plan findings F2, F3, F4, F8
+
+- **`test/reproduce/F2-step-underflow/`**, **`F3-pwm-parse/`**,
+  **`F4-temp-parse/`**, **`F8-to-pwm-uchar/`**: new standalone repro programs
+  and READMEs (finding, file:line, expected vs actual, command, output,
+  root cause, reproducibility, fix direction). Not wired into the default
+  suite or the generated runners.
+- Observed: `c_step_get` ramp-down underflows to 4294967291; PWM lines
+  `"1234"`/`"abc"`/`"-1"` parse as 1/5451/4294967267; temperature `"-5000"`
+  parses as 4294967271 and `"5500"` as 5; `TO_PWM(20)` is 510 and truncates
+  to 254 in the `unsigned char` curve table.
+- `python3 build.py check` still passes.
+
 ## 2026-12-21 14:25
 
 ### Coverage includes integration suites; remaining assert arms audited
