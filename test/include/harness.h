@@ -59,6 +59,7 @@ extern int __real_open(const char *, int, ...);
 extern int __real_mkdir(const char *, mode_t);
 extern int __real_close(int);
 extern int __real_chmod(const char *, mode_t);
+extern int __real_fchmod(int, mode_t);
 extern int __real_regcomp(regex_t *, const char *, int);
 extern void *__real_malloc(size_t);
 extern int __real_nanosleep(const struct timespec *, struct timespec *);
@@ -88,6 +89,7 @@ static int wrap_calloc_fail;
 static int wrap_close_fail_left;
 static int wrap_mkdir_fail;
 static const char *wrap_chmod_fail_path;
+static int wrap_fchmod_fail;
 static int wrap_malloc_fail;
 static int wrap_regcomp_fail;
 static int inject_read_eintr;
@@ -227,6 +229,17 @@ __wrap_chmod(const char *path, mode_t mode)
 	return __real_chmod(path, mode);
 }
 
+int
+__wrap_fchmod(int fd, mode_t mode)
+{
+	if (wrap_fchmod_fail) {
+		wrap_fchmod_fail = 0;
+		errno = EIO;
+		return -1;
+	}
+	return __real_fchmod(fd, mode);
+}
+
 void *
 __wrap_malloc(size_t size)
 {
@@ -337,6 +350,7 @@ clear_wrappers(void)
 	wrap_close_fail_left = 0;
 	wrap_mkdir_fail = 0;
 	wrap_chmod_fail_path = NULL;
+	wrap_fchmod_fail = 0;
 	wrap_malloc_fail = 0;
 	wrap_regcomp_fail = 0;
 	inject_read_eintr = 0;

@@ -498,15 +498,22 @@ c_mode_setup()
 	CFAN_ASSERT(temptospeed != NULL);
 	if (mkdir(CFAN_PATH, 0777) != 0)
 		CFAN_ASSERT(errno == EEXIST);
+	/* Never follow a planted symlink: root would create, chmod, and unlink
+	 * files in an attacker-chosen directory. */
+	struct stat st;
+	if (unlikely(lstat(CFAN_PATH, &st) != 0 || !S_ISDIR(st.st_mode))) {
+		fprintf(stderr, "cfan: %s is not a real directory.\n", CFAN_PATH);
+		exit(EXIT_FAILURE);
+	}
 	/* An existing lock file is only a stale leftover: the advisory lock,
 	 * not the file's existence, decides whether an instance is running. */
 	if (c_lock_fd != -1) {
 		close(c_lock_fd);
 		c_lock_fd = -1;
 	}
-	int lock_fd = open(CFAN_PATH "/" CFAN_FILE_LOCK, O_CREAT | O_EXCL | O_RDWR, S_IRUSR | S_IWUSR);
+	int lock_fd = open(CFAN_PATH "/" CFAN_FILE_LOCK, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW, S_IRUSR | S_IWUSR);
 	if (lock_fd == -1 && errno == EEXIST)
-		lock_fd = open(CFAN_PATH "/" CFAN_FILE_LOCK, O_RDWR);
+		lock_fd = open(CFAN_PATH "/" CFAN_FILE_LOCK, O_RDWR | O_NOFOLLOW);
 	if (lock_fd == -1 || flock(lock_fd, LOCK_EX | LOCK_NB) == -1) {
 		if (lock_fd != -1)
 			close(lock_fd);
@@ -514,19 +521,37 @@ c_mode_setup()
 		exit(EXIT_FAILURE);
 	}
 	c_lock_fd = lock_fd;
+	const char *curve = NULL;
+	unsigned int curve_len = 0;
 	if (temptospeed == c_table_temptospeed_med) {
-		if (unlikely(c_puts_len(CFAN_PATH "/" CFAN_FILE_CURVE, O_CREAT | O_EXCL, S_LITERAL("medium\n"), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) == -1)) {
-			fprintf(stderr, "cfan: can't write to %s.\n", CFAN_PATH "/" CFAN_FILE_CURVE);
-			c_exit(EXIT_FAILURE);
-		}
+		curve = "medium\n";
+		curve_len = 7;
 	} else if (temptospeed == c_table_temptospeed_high) {
-		if (unlikely(c_puts_len(CFAN_PATH "/" CFAN_FILE_CURVE, O_CREAT | O_EXCL, S_LITERAL("high\n"), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) == -1)) {
+		curve = "high\n";
+		curve_len = 5;
+	}
+	int curve_fd = -1;
+	if (curve != NULL) {
+		curve_fd = open(CFAN_PATH "/" CFAN_FILE_CURVE, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
+		if (unlikely(curve_fd == -1
+		    || c_write_full(curve_fd, curve, curve_len) != (ssize_t)curve_len)) {
+			if (curve_fd != -1)
+				close(curve_fd);
 			fprintf(stderr, "cfan: can't write to %s.\n", CFAN_PATH "/" CFAN_FILE_CURVE);
 			c_exit(EXIT_FAILURE);
 		}
+	} else {
+		curve_fd = open(CFAN_PATH "/" CFAN_FILE_CURVE, O_RDONLY | O_NOFOLLOW);
 	}
-	if (unlikely(chmod(CFAN_PATH "/" CFAN_FILE_CURVE, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) == -1)) {
+	/* chmod through the fd so a swapped path cannot redirect it. */
+	if (unlikely(curve_fd == -1 || fchmod(curve_fd, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) == -1)) {
+		if (curve_fd != -1)
+			close(curve_fd);
 		fprintf(stderr, "cfan: can't chmod %s.\n", CFAN_PATH "/" CFAN_FILE_CURVE);
+		c_exit(EXIT_FAILURE);
+	}
+	if (unlikely(close(curve_fd) == -1)) {
+		fprintf(stderr, "cfan: can't close %s.\n", CFAN_PATH "/" CFAN_FILE_CURVE);
 		c_exit(EXIT_FAILURE);
 	}
 }
@@ -551,13 +576,19 @@ c_mode_setup()
 static void
 c_mode_cleanup()
 {
-	(void)unlink(CFAN_PATH "/" CFAN_FILE_CURVE);
-	(void)unlink(CFAN_PATH "/" CFAN_FILE_LOCK);
+	CFAN_ASSERT(CFAN_PATH[0] != '\0');
+	struct stat st;
+	const int real_dir = lstat(CFAN_PATH, &st) == 0 && S_ISDIR(st.st_mode);
+	if (real_dir) {
+		(void)unlink(CFAN_PATH "/" CFAN_FILE_CURVE);
+		(void)unlink(CFAN_PATH "/" CFAN_FILE_LOCK);
+	}
 	if (c_lock_fd != -1) {
 		close(c_lock_fd);
 		c_lock_fd = -1;
 	}
-	(void)rmdir(CFAN_PATH);
+	if (real_dir)
+		(void)rmdir(CFAN_PATH);
 }
 
 /**

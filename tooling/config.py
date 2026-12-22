@@ -65,6 +65,7 @@ TEST_WRAP_FLAGS = (
     "-Wl,--wrap=close",
     "-Wl,--wrap=mkdir",
     "-Wl,--wrap=chmod",
+    "-Wl,--wrap=fchmod",
     "-Wl,--wrap=malloc",
     "-Wl,--wrap=regcomp",
     "-Wl,--wrap=read",

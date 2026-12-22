@@ -29,7 +29,7 @@ child_mode_setup_chmod_fail(void)
 {
 	fixture_reset();
 	temptospeed = c_table_temptospeed_med;
-	wrap_chmod_fail_path = CFAN_PATH "/" CFAN_FILE_CURVE;
+	wrap_fchmod_fail = 1;
 	c_mode_setup();
 }
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-22 14:07
+
+### `c_mode_setup()` refuses a symlinked runtime directory (F5)
+
+- **`cfan.c`**: after `mkdir`, `CFAN_PATH` is `lstat`ed and must be a real
+  directory - a planted symlink is refused instead of followed. The lock and
+  curve files are opened with `O_NOFOLLOW`, and the curve mode is set with
+  `fchmod` on the opened fd instead of `chmod` on the path. `c_mode_cleanup`
+  only unlinks when `CFAN_PATH` is still a real directory.
+- **`test/unit/cfan/cfan/c_mode_setup_symlink`**: new contract - a symlink at
+  `CFAN_PATH` makes setup exit failure and leaves no lock/curve file in the
+  target directory.
+- **`test/include/harness.h`**, **`tooling/config.py`**: new `fchmod`
+  interposition (`--wrap=fchmod`) so the curve-chmod failure arm stays
+  testable; **`c_mode_setup`** uses it.
+
 ## 2026-12-22 13:59
 
 ### `c_mode_setup()` takes over a stale lock (F9)
