@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <time.h>
 
+#include <sys/file.h>
 #include <sys/stat.h>
 
 #include "path.h"
@@ -37,6 +38,8 @@
  */
 static int c_temp_fds[LEN(c_table_temps)];
 static int c_fan_fds[LEN(c_table_fans)];
+/* Held for the process lifetime so the advisory lock stays owned. */
+static int c_lock_fd = -1;
 #if CFAN_TEMP_GPU_BFS
 static bfs_reader_ty c_gpu_bfs_reader;
 static uint64_t c_gpu_bfs_last_seq;
@@ -495,10 +498,22 @@ c_mode_setup()
 	CFAN_ASSERT(temptospeed != NULL);
 	if (mkdir(CFAN_PATH, 0777) != 0)
 		CFAN_ASSERT(errno == EEXIST);
-	if (unlikely(c_puts_len(CFAN_PATH "/" CFAN_FILE_LOCK, O_CREAT | O_EXCL, "", 0, S_IRUSR | S_IWUSR) == -1)) {
+	/* An existing lock file is only a stale leftover: the advisory lock,
+	 * not the file's existence, decides whether an instance is running. */
+	if (c_lock_fd != -1) {
+		close(c_lock_fd);
+		c_lock_fd = -1;
+	}
+	int lock_fd = open(CFAN_PATH "/" CFAN_FILE_LOCK, O_CREAT | O_EXCL | O_RDWR, S_IRUSR | S_IWUSR);
+	if (lock_fd == -1 && errno == EEXIST)
+		lock_fd = open(CFAN_PATH "/" CFAN_FILE_LOCK, O_RDWR);
+	if (lock_fd == -1 || flock(lock_fd, LOCK_EX | LOCK_NB) == -1) {
+		if (lock_fd != -1)
+			close(lock_fd);
 		fprintf(stderr, "cfan: another instance is already running.\n");
 		exit(EXIT_FAILURE);
 	}
+	c_lock_fd = lock_fd;
 	if (temptospeed == c_table_temptospeed_med) {
 		if (unlikely(c_puts_len(CFAN_PATH "/" CFAN_FILE_CURVE, O_CREAT | O_EXCL, S_LITERAL("medium\n"), S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH) == -1)) {
 			fprintf(stderr, "cfan: can't write to %s.\n", CFAN_PATH "/" CFAN_FILE_CURVE);
@@ -538,6 +553,10 @@ c_mode_cleanup()
 {
 	(void)unlink(CFAN_PATH "/" CFAN_FILE_CURVE);
 	(void)unlink(CFAN_PATH "/" CFAN_FILE_LOCK);
+	if (c_lock_fd != -1) {
+		close(c_lock_fd);
+		c_lock_fd = -1;
+	}
 	(void)rmdir(CFAN_PATH);
 }
 

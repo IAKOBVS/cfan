@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-22 13:59
+
+### `c_mode_setup()` takes over a stale lock (F9)
+
+- **`cfan.c`**: the single-instance lock is now an advisory `flock` held for
+  the process lifetime instead of bare `O_EXCL` file existence. A lock file
+  left behind by a `SIGKILL`ed instance no longer blocks startup forever; a
+  live instance still makes a second one exit with "another instance is
+  already running".
+- **`test/unit/cfan/cfan/c_mode_setup_stale_lock`**: new contract - a
+  pre-created lock file with no owner is taken over, and the takeover does
+  not print the running-instance message.
+
 ## 2026-12-22 13:16
 
 ### `c_speed_get()` clamps to the active curve length (B2)
