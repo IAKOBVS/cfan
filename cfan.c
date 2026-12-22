@@ -749,6 +749,31 @@ c_fans_enable(void)
 }
 
 /**
+ * @brief c_fds_reset: mark every entry of the fd tables as unopened.
+ *
+ * The fd tables are static, so they start zero-initialised and fd 0 would be
+ * treated as an opened descriptor by c_cleanup. Fill them with the -1 sentinel
+ * before any path that can reach c_exit/c_cleanup.
+ *
+ * @pre c_temp_fds and c_fan_fds are statically sized like their config tables.
+ *
+ * @return void No value is returned.
+ * @post Every fd table entry is -1.
+ * @par Side Effects:
+ *   Writes the global fd tables.
+ * @par Threading and Reentrancy:
+ *   Startup/shutdown-only; not thread-safe.
+ *
+ * @anchor spec_c_fds_reset
+ */
+static void
+c_fds_reset(void)
+{
+	memset(c_temp_fds, -1, sizeof(c_temp_fds));
+	memset(c_fan_fds, -1, sizeof(c_fan_fds));
+}
+
+/**
  * @brief c_init: initialize cfan file descriptors and enable manual fan control.
  *
  * Resolves sysfs paths, opens temp and fan fds with retries for temps, and enables manual PWM mode.
@@ -771,8 +796,7 @@ c_init(void)
 	CFAN_ASSERT(LEN(c_temp_fds) == LEN(c_table_temps));
 	CFAN_ASSERT(LEN(c_fan_fds) == LEN(c_table_fans));
 	c_paths_sysfs_resolve();
-	memset(c_temp_fds, -1, sizeof(c_temp_fds));
-	memset(c_fan_fds, -1, sizeof(c_fan_fds));
+	c_fds_reset();
 	for (unsigned int i = 0; i < LEN(c_table_temps); ++i) {
 		CFAN_ASSERT(c_table_temps[i] != NULL);
 		unsigned int retry = 10;
@@ -966,6 +990,8 @@ main(int argc, char **argv)
 			exit(EXIT_FAILURE);
 		}
 	}
+	/* c_mode_setup can fail into c_exit, so install the fd sentinels first. */
+	c_fds_reset();
 	c_sig_setup();
 	c_mode_setup();
 	c_inits();

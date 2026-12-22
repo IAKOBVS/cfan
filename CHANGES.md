@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-22 13:12
+
+### `c_cleanup()` before `c_init()` no longer touches stdin (F1/A1)
+
+- **`cfan.c`**: new `c_fds_reset()` fills `c_temp_fds`/`c_fan_fds` with the
+  `-1` sentinel. `main()` calls it before `c_mode_setup()`, which can fail into
+  `c_exit()`/`c_cleanup()` while the static arrays still read as zero (fd 0).
+  `c_init()` reuses the helper.
+- `test/reproduce/audit-fd0-preinit` now models that reset and expects stdin
+  to stay open.
+
 ## 2026-12-21 23:57
 
 ### Coverage filter for gpu-nvidia.h; BFS-corruption and embedded-NUL contracts
