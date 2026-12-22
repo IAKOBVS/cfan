@@ -48,6 +48,7 @@ static const struct timespec c_sleeptime = {INTERVAL_UPDATE, 0};
 #define _(x) x
 
 const unsigned char *temptospeed = FAN_CURVE_DEFAULT;
+static unsigned int temptospeed_len = LEN(FAN_CURVE_DEFAULT);
 
 /**
  * @brief c_temp_sysfs_max_get: read all configured sysfs temperature sensors and return the maximum.
@@ -826,7 +827,7 @@ c_init(void)
  * Returns temptospeed[temp] as the next desired fan speed, clamping temp to
  * the last curve entry so malformed sensor values cannot index out of bounds.
  *
- * @pre temptospeed has LEN(c_table_temptospeed_med) entries.
+ * @pre temptospeed has temptospeed_len entries.
  * @param unsigned int temp Current temperature in degrees C.
  *
  * @return unsigned int Target fan speed from active curve.
@@ -843,11 +844,11 @@ static ATTR_INLINE unsigned int
 c_speed_get(unsigned int temp)
 {
 	CFAN_ASSERT(temptospeed != NULL);
-	CFAN_ASSERT(LEN(c_table_temptospeed_med) > 0);
-	/* Clamp malformed sensor values to the last configured curve entry. */
-	if (unlikely(temp >= LEN(c_table_temptospeed_med)))
-		temp = LEN(c_table_temptospeed_med) - 1;
-	CFAN_ASSERT(temp < LEN(c_table_temptospeed_med));
+	CFAN_ASSERT(temptospeed_len > 0);
+	/* Clamp malformed sensor values to the last active curve entry. */
+	if (unlikely(temp >= temptospeed_len))
+		temp = temptospeed_len - 1;
+	CFAN_ASSERT(temp < temptospeed_len);
 	const unsigned int next_speed = temptospeed[temp];
 	DBG(fprintf(stderr, "%s:%d:%s: geting curr_speed: %d.\n", __FILE__, __LINE__, ASSERT_FUNC, next_speed));
 	/* Avoid updating if curr_speed has not changed. */
@@ -982,9 +983,11 @@ main(int argc, char **argv)
 		} else if (!strcmp(argv[1], "--medium")) {
 			printf("cfan: using medium fan speed.\n");
 			temptospeed = c_table_temptospeed_med;
+			temptospeed_len = LEN(c_table_temptospeed_med);
 		} else if (!strcmp(argv[1], "--high")) {
 			printf("cfan: using high fan speed.\n");
 			temptospeed = c_table_temptospeed_high;
+			temptospeed_len = LEN(c_table_temptospeed_high);
 		} else {
 			fprintf(stderr, "%s", usage);
 			exit(EXIT_FAILURE);

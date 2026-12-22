@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22 13:16
+
+### `c_speed_get()` clamps to the active curve length (B2)
+
+- **`cfan.c`**: new `temptospeed_len` companion to `temptospeed`, updated next
+  to every `temptospeed` assignment in `main()` (`--medium`/`--high`).
+  `c_speed_get()` clamps against it instead of
+  `LEN(c_table_temptospeed_med)`, so a shorter active table can no longer be
+  indexed out of bounds.
+- `test/reproduce/audit-speed-curve-len` sets the length and now expects the
+  one-entry curve's value instead of `SIGSEGV`.
+
 ## 2026-12-22 13:14
 
 ### `find_curve()` reports I/O errors in release builds (B1)
