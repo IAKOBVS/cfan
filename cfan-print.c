@@ -2,6 +2,7 @@
 #include "macros.h"
 #include "util.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <string.h>
@@ -108,13 +109,21 @@ print_table(const unsigned char *table)
 const unsigned char *find_curve()
 {
 	int fd = open(CFAN_PATH "/" CFAN_FILE_CURVE, O_RDONLY);
-	CFAN_ASSERT(fd != -1);
+	if (unlikely(fd == -1)) {
+		fprintf(stderr, "cfan-print: can't open %s: %s.\n", CFAN_PATH "/" CFAN_FILE_CURVE, strerror(errno));
+		exit(EXIT_FAILURE);
+	}
 	char curve[4096] = "";
 	ssize_t read_sz = c_read_line(fd, curve, sizeof(curve));
-	if (unlikely(read_sz == -1))
-		CFAN_ASSERT(0);
-	if (unlikely(close(fd) == -1))
-		CFAN_ASSERT(0);
+	if (unlikely(read_sz == -1)) {
+		fprintf(stderr, "cfan-print: can't read %s.\n", CFAN_PATH "/" CFAN_FILE_CURVE);
+		(void)close(fd);
+		exit(EXIT_FAILURE);
+	}
+	if (unlikely(close(fd) == -1)) {
+		fprintf(stderr, "cfan-print: can't close %s.\n", CFAN_PATH "/" CFAN_FILE_CURVE);
+		exit(EXIT_FAILURE);
+	}
 	const unsigned char *table = FAN_CURVE_DEFAULT;
 	if (!strcmp(curve, "medium"))
 		table = FAN_CURVE_MEDIUM;

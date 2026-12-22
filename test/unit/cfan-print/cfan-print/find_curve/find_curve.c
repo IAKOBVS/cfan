@@ -44,12 +44,12 @@ contract_find_curve(void)
 	}
 	{
 		int status = run_child(child_find_curve_missing);
-		CHECK(WIFSIGNALED(status), "find_curve missing file terminates");
+		EXPECT_EXIT(status, EXIT_FAILURE, "find_curve missing file fails");
 	}
 	{
-		EXPECT_ABORT(run_child(child_find_curve_read_fail),
-		             "find_curve read failure terminates");
-		EXPECT_ABORT(run_child(child_find_curve_close_fail),
-		             "find_curve close failure terminates");
+		EXPECT_EXIT(run_child(child_find_curve_read_fail), EXIT_FAILURE,
+		            "find_curve read failure fails");
+		EXPECT_EXIT(run_child(child_find_curve_close_fail), EXIT_FAILURE,
+		            "find_curve close failure fails");
 	}
 }

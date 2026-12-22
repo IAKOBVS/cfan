@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-22 13:14
+
+### `find_curve()` reports I/O errors in release builds (B1)
+
+- **`cfan-print.c`**: a missing/unreadable curve file is no longer hidden
+  behind `CFAN_ASSERT` (a no-op without `ENABLE_ASSERTS`). Open, read, and
+  close failures now print a diagnostic and exit `EXIT_FAILURE` instead of
+  printing the default curve and exiting 0.
+- **`find_curve` contract**: expects `EXIT_FAILURE` instead of `SIGABRT`.
+
 ## 2026-12-22 13:12
 
 ### `c_cleanup()` before `c_init()` no longer touches stdin (F1/A1)
