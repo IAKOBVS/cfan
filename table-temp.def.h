@@ -38,9 +38,11 @@ static const fn_temp c_table_fn_temps[] = {
 typedef void (*fn_temp_init)(void);
 
 static const fn_temp_init c_table_fn_init[] = {
-	c_init,
+	/* The GPU source can wait up to 9 s for nvspeed: run it before c_init
+	 * switches the fans to manual so the kernel keeps regulating them. */
 #if CFAN_TEMP_GPU_BFS
 	c_gpu_bfs_init,
 #endif
+	c_init,
 	/* nv_init, */
 };

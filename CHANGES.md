@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-12-22 14:10
+
+### GPU wait runs before fans switch to manual (F6)
+
+- **`table-temp.def.h`**: `c_gpu_bfs_init` now precedes `c_init` in
+  `c_table_fn_init`. The GPU source can wait up to 9 s for nvspeed at startup;
+  running it while the kernel still owns the fans keeps them regulated instead
+  of freezing them at the last PWM value in manual mode.
+- **`test/unit/cfan/cfan/c_inits_gpu_wait_before_manual`**: new contract -
+  during a forced GPU-wait retry the fan enable file must still be in auto
+  mode.
+
 ## 2026-12-22 14:07
 
 ### `c_mode_setup()` refuses a symlinked runtime directory (F5)
