@@ -41,14 +41,9 @@ sudo make install # strips, installs to /usr/local/bin
 - **CPU temp needs the `coretemp` kernel driver loaded**, not lm-sensors. `lm_sensors.service` loads it at boot but its `ExecStop` (`modprobe -qabr $HWMON_MODULES`) unloads it, making the sensor vanish mid-run. Without a driver there is no `/sys` temp to read — `getcpufile` exits 1 and prints a hint. Note: both temp and fan fds are held open and are *not* re-opened — if a driver is unloaded at runtime, cfan dies on the next read/write (`c_temp_fd_get`/`c_speeds_set`).
 - `defoverride` saves your running `config.h`/`table-temp.h` back to the `.def.h` originals — run it when you want to preserve changes for git.
 
-## Changelog
-
-- Every change **must** be documented in `CHANGES.md` with date, time, and description.
-- Read `CHANGES.md` before making changes to understand what has been done.
-
 ## Testing & linting
 
-- Unit tests: `make test` (builds) / `make check` (build + run, currently 50/50 contracts across 9 groups). `make check-legacy-nvml` reruns the suite with the legacy NVML temperature API. See `TEST-PLAN.md` for the per-function inventory.
+- Unit tests: `make test` (builds) / `make check` (build + run, currently 50/50 contracts across 9 groups). `make check-legacy-nvml` reruns the suite with the legacy NVML temperature API.
 - The Makefile compiles with `-fanalyzer -Warray-bounds -Wnull-dereference -Wformat -Wunused -Wwrite-strings`. These serve as the linting step.
 - No formatter config (no `.clang-format`). Keep style consistent with existing files.
 
