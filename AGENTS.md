@@ -49,7 +49,7 @@ sudo make install # strips, installs to /usr/local/bin
 
 ## Architecture notes
 
-- GPU temperature arrives from `nvspeed` through `../binaryfs/binaryfs.h`
+- GPU temperature arrives from `nvspeed` through `lib/binaryfs/binaryfs.h`
   (`CFAN_TEMP_GPU_BFS`, default on): `c_temp_gpu_bfs_get()` does a
   non-blocking `bfs_read_weak_seq()` and returns `(unsigned int)-1` when the
   counter is missing, out of curve range, or stale (unchanged seq for

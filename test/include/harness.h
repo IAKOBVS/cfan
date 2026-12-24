@@ -511,6 +511,29 @@ bfs_counter_set(const char *path, int64_t value)
 		fail("bfs writer write");
 	bfs_writer_close(&writer);
 }
+
+static TEST_UNUSED void
+bfs_counter_poke(const char *path, uint32_t value)
+{
+	bfs_writer_ty writer = {0};
+	if (bfs_writer_open(&writer, path) != 0) {
+		fail("bfs poke open");
+		return;
+	}
+	if (bfs_write(&writer, 0) != 0) {
+		fail("bfs poke init");
+		bfs_writer_close(&writer);
+		return;
+	}
+	uint64_t packed = bfs_internal_from_file(
+	    atomic_load_explicit(&writer.map.m->packed, memory_order_acquire));
+	uint32_t seq = bfs_internal_seq_version_next(
+	    bfs_internal_pack_seq(packed));
+	uint64_t poked = bfs_internal_to_file(bfs_internal_pack(seq, value));
+	atomic_store_explicit(&writer.map.m->packed, poked,
+	                      memory_order_release);
+	bfs_writer_close(&writer);
+}
 #endif
 
 static TEST_UNUSED int

@@ -32,8 +32,18 @@ contract_c_temp_gpu_bfs_get(void)
 	      "missing counter is a non-blocking failure");
 	bfs_counter_set(CFAN_GPU_BFS_PATH, 45);
 	CHECK(c_temp_gpu_bfs_get() == 45, "reads whole degrees Celsius");
-	bfs_counter_set(CFAN_GPU_BFS_PATH, -1);
+	bfs_counter_poke(CFAN_GPU_BFS_PATH, UINT32_MAX);
 	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1, "negative value rejected");
+	{
+		bfs_writer_ty writer = {0};
+		if (bfs_writer_open(&writer, CFAN_GPU_BFS_PATH) == 0) {
+			CHECK(bfs_write(&writer, -1) == -ERANGE,
+			      "negative value rejected by bfs_write");
+			bfs_writer_close(&writer);
+		} else {
+			fail("writer open for negative value check");
+		}
+	}
 	bfs_counter_set(CFAN_GPU_BFS_PATH, (int64_t)LEN(c_table_temptospeed_med));
 	CHECK(c_temp_gpu_bfs_get() == (unsigned int)-1, "out-of-range value rejected");
 	bfs_counter_set(CFAN_GPU_BFS_PATH, 119);

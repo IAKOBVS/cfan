@@ -21,9 +21,10 @@
 #	define CFAN_FILE_CURVE "curve"
 #	define CFAN_FILE_LOCK "cfan.lock"
 
-/* GPU temperature source. binaryfs (see ../binaryfs/binaryfs.h) is the
- * default: nvspeed publishes whole degrees Celsius as an int64 counter and
- * cfan reads it with bfs_read_weak(), which never blocks. Set to 0 to read
+/* GPU temperature source. binaryfs (see lib/binaryfs/binaryfs.h) is the
+ * default: nvspeed publishes whole degrees Celsius as a uint32 value (int64
+ * API, 0..UINT32_MAX) and cfan reads it with bfs_read_weak(), which never
+ * blocks. Set to 0 to read
  * the legacy millidegree text file instead. */
 #	define CFAN_TEMP_GPU_BFS  1
 #	define CFAN_GPU_BFS_PATH  "/tmp/nvspeed/temp.bfs"
