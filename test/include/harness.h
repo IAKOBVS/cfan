@@ -383,6 +383,9 @@ remove_runtime(void)
 {
 	unlink_if_possible(CFAN_PATH "/" CFAN_FILE_CURVE);
 	unlink_if_possible(CFAN_PATH "/" CFAN_FILE_LOCK);
+#if CFAN_TEMP_CPU_BFS
+	unlink_if_possible(CFAN_CPU_BFS_PATH);
+#endif
 	(void)rmdir(CFAN_PATH);
 }
 
@@ -421,6 +424,11 @@ fixture_reset(void)
 	unsigned int i;
 
 	clear_wrappers();
+#ifdef CFAN_TEST_WITH_CFAN
+#	if CFAN_TEMP_CPU_BFS
+	bfs_writer_close(&c_cpu_bfs_writer);
+#	endif
+#endif
 #ifdef CFAN_COVERAGE
 	(void)signal(SIGABRT, coverage_dump_on_abort);
 #endif
@@ -494,11 +502,14 @@ fixture_reset(void)
 #else
 	c_table_fn_temps[1] = nv_temp_gpu_get_max;
 #endif
+#	if CFAN_TEMP_CPU_BFS
+	c_cpu_bfs_init();
+#	endif
 	temptospeed = FAN_CURVE_DEFAULT;
 #endif
 }
 
-#if defined(CFAN_TEST_WITH_CFAN) && CFAN_TEMP_GPU_BFS
+#if defined(CFAN_TEST_WITH_CFAN) && (CFAN_TEMP_GPU_BFS || CFAN_TEMP_CPU_BFS)
 static TEST_UNUSED void
 bfs_counter_set(const char *path, int64_t value)
 {

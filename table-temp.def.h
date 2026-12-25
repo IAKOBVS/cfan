@@ -3,6 +3,8 @@
 #include "gpu-nvidia.h"
 #include "cfan.h"
 
+#define CFAN_TEMP_CPU_IDX 0
+
 /* Add sysfs temperature files, or any file, provided that
  * it uses the same format, and is continuously updated. */
 static const char *c_table_temps[] = {
@@ -42,6 +44,9 @@ static const fn_temp_init c_table_fn_init[] = {
 	 * switches the fans to manual so the kernel keeps regulating them. */
 #if CFAN_TEMP_GPU_BFS
 	c_gpu_bfs_init,
+#endif
+#if CFAN_TEMP_CPU_BFS
+	c_cpu_bfs_init,
 #endif
 	c_init,
 	/* nv_init, */

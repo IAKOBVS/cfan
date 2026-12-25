@@ -59,6 +59,12 @@ contract_c_cleanup(void)
 {
 	{
 		setup_cleanup_state();
+#if CFAN_TEMP_CPU_BFS
+		write_file(temp_paths[0], "58000\n", 6);
+		c_temp_fds[0] = open(temp_paths[0], O_RDONLY);
+		CHECK(c_temp_sysfs_max_get() == 58, "cleanup fixture publishes CPU temp");
+		CHECK(access(CFAN_CPU_BFS_PATH, F_OK) == 0, "cleanup fixture CPU counter exists");
+#endif
 		c_cleanup();
 		char buf[16];
 		for (unsigned int i = 0; i < LEN(c_fan_fds); ++i) {
@@ -69,6 +75,9 @@ contract_c_cleanup(void)
 			CHECK(fcntl(c_fan_fds[i], F_GETFD) == -1, "cleanup closes fan fds");
 		}
 		CHECK(access(CFAN_PATH "/" CFAN_FILE_LOCK, F_OK) == -1, "cleanup removes lock");
+#if CFAN_TEMP_CPU_BFS
+		CHECK(access(CFAN_CPU_BFS_PATH, F_OK) == -1, "cleanup removes CPU counter");
+#endif
 	}
 	{
 		setup_cleanup_state();

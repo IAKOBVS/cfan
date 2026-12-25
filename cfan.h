@@ -30,6 +30,8 @@ c_temp_gpu_bfs_get(void);
 void
 c_gpu_bfs_init(void);
 void
+c_cpu_bfs_init(void);
+void
 c_init(void);
 void
 c_exit(int status);

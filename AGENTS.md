@@ -59,6 +59,12 @@ sudo make install # strips, installs to /usr/local/bin
   `/tmp/nvspeed/temp` millidegree text file in `c_table_temps[]`.
 - `c_table_temps[]` — file paths for temperature sensors
 - `c_table_fn_temps[]` — function pointers for temperature reading (e.g. NVML GPU temps)
+- CPU temperature is published to `/tmp/cfan/temp_cpu.bfs` through binaryfs
+  when `CFAN_TEMP_CPU_BFS` is enabled (default). `c_temp_sysfs_max_get()`
+  writes the configured `CFAN_TEMP_CPU_IDX` sensor value every loop (so `seq`
+  advances as a heartbeat), logging write failures without stopping fan
+  control. `c_cpu_bfs_init()` records the counter path at startup; cleanup
+  closes the writer and removes the counter with the runtime directory.
 - `c_table_fans[]` / `c_table_fans_enable[]` — PWM device files (generated)
 - `temptospeed` — pointer to active fan curve (default, medium, or high)
 - On exit, fans are restored to `PWM_ENABLE_AUTO` (kernel auto mode)

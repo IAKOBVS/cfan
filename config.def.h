@@ -34,6 +34,12 @@
  * keep this above the ratio of this loop's period to nvspeed's. */
 #	define CFAN_GPU_BFS_STALE_TICKS 3
 
+/* Publish the CPU temperature as a binaryfs counter (whole degrees Celsius)
+ * for readers such as dwmblocks-fast. Kept inside CFAN_PATH so runtime cleanup
+ * removes it. Set to 0 to disable. */
+#	define CFAN_TEMP_CPU_BFS 1
+#	define CFAN_CPU_BFS_PATH CFAN_PATH "/temp_cpu.bfs"
+
 /* Fan speed: 0-255
  * c_table_temptospeed[temperature] = speed */
 static const unsigned char c_table_temptospeed_med[] = {

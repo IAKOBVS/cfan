@@ -16,7 +16,7 @@
 #include "macros.h"
 #include "util.h"
 #include "config.h"
-#if CFAN_TEMP_GPU_BFS
+#if CFAN_TEMP_GPU_BFS || CFAN_TEMP_CPU_BFS
 #	include "binaryfs.h"
 #endif
 #include "temp.h"
@@ -45,6 +45,9 @@ static bfs_reader_ty c_gpu_bfs_reader;
 static uint64_t c_gpu_bfs_last_seq;
 static unsigned int c_gpu_bfs_stale_ticks;
 #endif
+#if CFAN_TEMP_CPU_BFS
+static bfs_writer_ty c_cpu_bfs_writer;
+#endif
 static volatile sig_atomic_t c_sig_caught;
 static const struct timespec c_sleeptime = {INTERVAL_UPDATE, 0};
 
@@ -52,6 +55,68 @@ static const struct timespec c_sleeptime = {INTERVAL_UPDATE, 0};
 
 const unsigned char *temptospeed = FAN_CURVE_DEFAULT;
 static unsigned int temptospeed_len = LEN(FAN_CURVE_DEFAULT);
+
+#if CFAN_TEMP_CPU_BFS
+/**
+ * @brief c_cpu_bfs_init: record the binaryfs CPU temperature counter path.
+ *
+ * bfs_writer_open only records the path; the counter file is attached or
+ * created lazily by the first successful write. Idempotent: -EBUSY from an
+ * already-open handle is ignored so init hooks may run more than once.
+ *
+ * @pre CFAN_CPU_BFS_PATH is a NUL-terminated path shorter than BFS_PATH_MAX.
+ *
+ * @return void No value is returned on success.
+ * @post On success, c_cpu_bfs_writer is ready for bfs_write.
+ * @par Side Effects:
+ *   May terminate the process on an invalid path.
+ * @par Threading and Reentrancy:
+ *   Startup-only; not thread-safe.
+ *
+ * @anchor spec_c_cpu_bfs_init
+ */
+void
+c_cpu_bfs_init(void)
+{
+	CFAN_ASSERT(strlen(CFAN_CPU_BFS_PATH) < BFS_PATH_MAX);
+	int rc = bfs_writer_open(&c_cpu_bfs_writer, CFAN_CPU_BFS_PATH);
+	if (rc == -EBUSY)
+		return; /* already initialised */
+	if (unlikely(rc)) {
+		errno = -rc;
+		DIE_GRACEFUL();
+	}
+	CFAN_ASSERT(c_cpu_bfs_writer.map.path[0] != '\0');
+}
+
+/**
+ * @brief c_temp_cpu_bfs_write: publish the CPU temperature and advance seq.
+ *
+ * Every successful call advances the binaryfs sequence so readers can use an
+ * unchanged seq as a stalled-writer heartbeat. Write errors are logged and
+ * retried on later loop iterations; fan control is never aborted for them.
+ *
+ * @pre c_cpu_bfs_init has run.
+ * @param unsigned int temp CPU temperature in whole degrees Celsius.
+ *
+ * @return void No value is returned.
+ * @post On success the counter holds temp and seq advanced; on failure the
+ *   previous counter value remains readable.
+ * @par Side Effects:
+ *   Lazily creates/attaches the counter file; may emit debug output.
+ * @par Threading and Reentrancy:
+ *   Not thread-safe; owned by the single control loop.
+ *
+ * @anchor spec_c_temp_cpu_bfs_write
+ */
+static void
+c_temp_cpu_bfs_write(unsigned int temp)
+{
+	const int rc = bfs_write(&c_cpu_bfs_writer, (int64_t)temp);
+	if (unlikely(rc))
+		DBG(fprintf(stderr, "%s:%d:%s: failed to publish CPU temperature: error %d.\n", __FILE__, __LINE__, ASSERT_FUNC, rc));
+}
+#endif /* CFAN_TEMP_CPU_BFS */
 
 /**
  * @brief c_temp_sysfs_max_get: read all configured sysfs temperature sensors and return the maximum.
@@ -64,7 +129,8 @@ static unsigned int temptospeed_len = LEN(FAN_CURVE_DEFAULT);
  * @return unsigned int Maximum valid temperature in degrees C, or (unsigned int)-1 if no sensor could be read.
  * @post On success, returns max of valid readings; failed sensors are skipped with debug logging.
  * @par Side Effects:
- *   Reads from sysfs file descriptors; may write debug output to stderr.
+ *   Reads from sysfs file descriptors; may publish the configured CPU sensor
+ *   value through binaryfs; may write debug output to stderr.
  * @par Threading and Reentrancy:
  *   Not thread-safe; reads/writes process-global state and shared fds.
  *
@@ -75,6 +141,11 @@ unsigned int
 c_temp_sysfs_max_get(void)
 {
 	CFAN_ASSERT(LEN(c_temp_fds) == LEN(c_table_temps));
+#if CFAN_TEMP_CPU_BFS
+	CFAN_ASSERT(CFAN_TEMP_CPU_IDX < LEN(c_table_temps));
+	unsigned int cpu_temp = 0;
+	int cpu_valid = 0;
+#endif
 	unsigned int max = 0;
 	unsigned int valid = 0;
 	for (unsigned int i = 0, curr; i < LEN(c_table_temps); ++i) {
@@ -86,8 +157,18 @@ c_temp_sysfs_max_get(void)
 		}
 		max = MAX(max, curr);
 		++valid;
+#if CFAN_TEMP_CPU_BFS
+		if (i == CFAN_TEMP_CPU_IDX) {
+			cpu_temp = curr;
+			cpu_valid = 1;
+		}
+#endif
 		DBG(fprintf(stderr, "%s:%d:%s: getting temperature: %d from %s.\n", __FILE__, __LINE__, ASSERT_FUNC, curr, c_table_temps[i]));
 	}
+#if CFAN_TEMP_CPU_BFS
+	if (cpu_valid)
+		c_temp_cpu_bfs_write(cpu_temp);
+#endif
 	return (valid == 0) ? (unsigned int)-1 : max;
 }
 
@@ -557,9 +638,9 @@ c_mode_setup()
 }
 
 /**
- * @brief c_mode_cleanup: remove cfan runtime curve and lock files.
+ * @brief c_mode_cleanup: remove cfan runtime files (curve, lock, CPU counter).
  *
- * Best-effort unlinks curve/lock files and removes CFAN_PATH directory.
+ * Best-effort unlinks curve/lock/CPU counter files and removes CFAN_PATH directory.
  *
  * @pre CFAN_PATH and file macros are valid strings.
  *
@@ -582,6 +663,9 @@ c_mode_cleanup()
 	if (real_dir) {
 		(void)unlink(CFAN_PATH "/" CFAN_FILE_CURVE);
 		(void)unlink(CFAN_PATH "/" CFAN_FILE_LOCK);
+#if CFAN_TEMP_CPU_BFS
+		(void)unlink(CFAN_CPU_BFS_PATH);
+#endif
 	}
 	if (c_lock_fd != -1) {
 		close(c_lock_fd);
@@ -639,6 +723,9 @@ c_cleanup(void)
 	}
 #if CFAN_TEMP_GPU_BFS
 	bfs_reader_close(&c_gpu_bfs_reader);
+#endif
+#if CFAN_TEMP_CPU_BFS
+	bfs_writer_close(&c_cpu_bfs_writer);
 #endif
 	c_mode_cleanup();
 }
